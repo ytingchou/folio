@@ -26,7 +26,7 @@ jobs:
           name: Folio-win-x64
           path: dist/Folio.exe
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    if: (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.1.0')
     needs: build
     runs-on: windows-latest
     permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Commit portable binary to release tag
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || 'v0.1.0' }}
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
           git fetch --tags
@@ -57,5 +57,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || 'v0.1.0' }}
         run: gh release create "$env:VERSION" binaries/win-x64/Folio.exe binaries/win-x64/SHA256SUMS.txt --title "Folio $env:VERSION" --generate-notes --verify-tag
