@@ -1,0 +1,61 @@
+name: Windows build
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional release tag, e.g. v0.1.0 (binary committed to release tag)'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/StateChecks -c Release
+      - run: dotnet publish src/Folio -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-win-x64
+          path: dist/Folio.exe
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Folio-win-x64
+          path: binaries/win-x64
+      - name: Commit portable binary to release tag
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
+          git fetch --tags
+          git show-ref --verify --quiet "refs/tags/$env:VERSION"
+          if ($LASTEXITCODE -eq 0) { throw 'Tag already exists' }
+          Get-FileHash binaries/win-x64/Folio.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio.exe" } | Set-Content binaries/win-x64/SHA256SUMS.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f binaries
+          git commit -m "Release $env:VERSION portable binaries"
+          git tag "$env:VERSION"
+          git push origin "refs/tags/$env:VERSION"
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release create "$env:VERSION" binaries/win-x64/Folio.exe binaries/win-x64/SHA256SUMS.txt --title "Folio $env:VERSION" --generate-notes --verify-tag
