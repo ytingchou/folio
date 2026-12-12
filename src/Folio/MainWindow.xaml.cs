@@ -8,6 +8,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using Microsoft.VisualBasic;
 using Microsoft.VisualBasic.FileIO;
+using FileSystem = Microsoft.VisualBasic.FileIO.FileSystem;
 namespace Folio;
 public partial class MainWindow : Window {
  Session state; bool updating; int generation; CancellationTokenSource? cancellation; List<Entry> entries=[]; string? filter; string[] clipboard=[]; bool cutting;
