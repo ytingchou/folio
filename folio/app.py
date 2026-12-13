@@ -135,6 +135,7 @@ class Window(QMainWindow):
         tl.addWidget(QLabel("FOLIO", objectName="brand"))
         tl.addWidget(QLabel("Your files. Your focus.", objectName="muted"))
         tl.addStretch()
+        self.button("Organize", self.open_organizer, tl, "Desktop Inbox · Ctrl+Shift+O")
         self.button("Import", self.do_import, tl)
         self.button("Export", self.do_export, tl)
         self.button("Preview", self.toggle_preview, tl, "Toggle preview · Ctrl+P")
@@ -274,7 +275,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -704,6 +705,12 @@ class Window(QMainWindow):
         self.save()
         self.select_file()
 
+    def open_organizer(self):
+        from .organizer_ui import Organizer
+        dialog = Organizer(self)
+        dialog.exec()
+        self.select_file()
+
     def select_file(self, *_):
         if not hasattr(self, "preview_panel"):
             return
@@ -714,6 +721,10 @@ class Window(QMainWindow):
         self.preview_title.setText("Select a file" if not ps else Path(ps[0]).name)
         if len(ps) == 1 and not self.preview_panel.isHidden():
             p = Path(ps[0])
+            from .organizer import protected_path, load_settings
+            if protected_path(p, load_settings(self.path).get("protected", [])):
+                self.preview.setPlainText("Protected file — preview suppressed. Use your approved password manager for credentials.")
+                return
             if p.suffix.lower() in (".md", ".markdown", ".txt", ".log", ".json", ".py", ".yaml", ".yml", ".csv"):
                 self.preview_timer.start(100)
 

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional new release tag, e.g. v0.3.1'
+        description: 'Optional new release tag, e.g. v0.4.0'
         required: false
         type: string
 permissions:
@@ -49,7 +49,7 @@ jobs:
           path: dist/Folio/
   release:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.3.1')
+      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.4.0')
     needs: build
     runs-on: windows-latest
     permissions:
@@ -67,7 +67,7 @@ jobs:
       - name: Commit portable application to release tag
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version || 'v0.3.1' }}
+          VERSION: ${{ inputs.version || 'v0.4.0' }}
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
           git fetch --tags
@@ -89,5 +89,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.3.1' }}
+          VERSION: ${{ inputs.version || 'v0.4.0' }}
         run: gh release create "$env:VERSION" Folio-win-x64.zip SHA256SUMS.txt benchmark/benchmark-windows.json --title "Folio $env:VERSION" --generate-notes --verify-tag

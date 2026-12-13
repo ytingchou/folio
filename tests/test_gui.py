@@ -15,6 +15,30 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_organizer_dialog(self):
+        from folio.organizer_ui import Organizer
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            source=p/"Desktop";source.mkdir()
+            (source/"credentials.txt").write_text("synthetic secret placeholder")
+            (source/"meeting.txt").write_text("meeting")
+            (source/"server.log").write_text("log")
+            w=Window(p/"session.json");w.show()
+            dialog=Organizer(w);dialog.show()
+            deadline=time.monotonic()+10
+            while dialog.waiting and time.monotonic()<deadline:
+                self.app.processEvents();time.sleep(.02)
+            dialog.source.setText(str(source));dialog.root.setText(str(p/"Library"))
+            dialog.do_scan()
+            deadline=time.monotonic()+10
+            while dialog.waiting and time.monotonic()<deadline:
+                self.app.processEvents();time.sleep(.02)
+            self.assertEqual(len(dialog.rows),3)
+            self.assertTrue(next(i for i in dialog.rows if i.path.name=="credentials.txt").hold)
+            dialog.select_old()
+            self.assertEqual(sum(i.checked for i in dialog.rows),0)
+            dialog.reject();w.close()
+
     def test_workflow(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)

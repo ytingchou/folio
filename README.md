@@ -23,7 +23,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.3.1 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.4.0 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -52,7 +52,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name Folio run_f
 .\dist\Folio\Folio.exe
 ```
 
-The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.3.1`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
+The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.4.0`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
 
 ## Shortcuts
 
@@ -101,3 +101,35 @@ Benchmark the installed portable app on your VM, using an isolated temporary 5,0
 ```
 
 The benchmark report records entrypoint-to-window, entrypoint-to-directory-ready, resident/working-set and peak memory, tab-switch median/p95, and environment details. Fixture creation and OS process loader time are excluded from startup measurements. CI uses offscreen rendering; for actual VM results run the command interactively on the VM with its normal display. The report is also published with each release. These synthetic measurements do not guarantee network-folder performance.
+
+## Desktop Inbox & Organized Library (0.4)
+
+Open **Organize** or press **Ctrl+Shift+O**. The default inbox is the OS Desktop (including redirected Desktop locations); you can explicitly scan the active folder or browse another folder. Only immediate entries are listed; existing Documents folders are untouched unless you explicitly pick them.
+
+1. Choose a separate storage root, suggested `D:\Folio Library` if D: is available. No automatic fallback to C:.
+2. Scan: filename, extension, age and size provide local-only suggestions. No file text is read for classification.
+3. Review recent items and folders (kept in place by default), manually assign categories or a project name, and protect private files/folders. Manual classifications are saved locally.
+4. Check files individually; "Select old suggestions" only checks non-recent, higher-confidence candidates and excludes ambiguous text files. No automatic move/delete.
+5. Review the full proposed paths and confirm. Verified copies are made before original files are removed; existing names are never overwritten. Partial failures retain originals and are noted in the local batch history.
+6. Use History / Undo to restore unchanged moved files if original paths are vacant. No overwrite. Interrupted operations or duplicates may require manual review.
+
+Suggested folder structure:
+```text
+D:\Folio Library
+  01_Work/
+    Meetings/YYYY/YYYY-MM/
+    Projects/<project name>/
+    Working_Notes/
+  02_Logs/YYYY/YYYY-MM/
+  03_Temporary/YYYY/YYYY-MM/
+  04_Reference/
+  05_Personal/
+  06_Media/
+  99_Archive/
+```
+
+Pin categories creates these base directories and adds them to Quick Locations. Unknown files stay in the virtual Review view; folders are never bulk-moved. Log and temporary categories are never automatically deleted.
+
+**Credentials:** filename-based protection covers suspected password, credential, token and key files and manually protected paths/descendants. This is a heuristic, not a secure vault or guaranteed detection; arbitrary text filenames may contain secrets. The organizer excludes ambiguous text files from bulk selection and suppresses normal preview for recognized protection. Move plaintext credentials into a company-approved password manager using your organization's approved process, never into an unencrypted archive. No credentials or contents are sent anywhere. Local settings and move history contain filenames and paths; they are separate from workspace JSON export. A verified move computes a local file hash only for explicitly selected files. Destination permissions are inherited; use an authorized, appropriately secured directory. This tool is not a credential manager or a full backup system.
+
+The D-drive choice, all file selections and actual moves occur on the user's machine; nothing is reorganized remotely.
