@@ -216,6 +216,7 @@ class Window(QMainWindow):
         self.address.returnPressed.connect(lambda: self.navigate(self.address.text()))
         nr.addWidget(self.address, 1)
         self.button("Go", lambda: self.navigate(self.address.text()), nr)
+        self.button("PowerShell", self.open_powershell, nr, "Open PowerShell here · Ctrl+Shift+P")
         cl.addLayout(nr)
         ar = QHBoxLayout()
         for label, cb in (("New folder", self.new_folder), ("Copy", self.copy), ("Cut", self.cut), ("Paste", self.paste), ("Rename", self.rename_file), ("Recycle", self.recycle)):
@@ -278,7 +279,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -714,10 +715,24 @@ class Window(QMainWindow):
             self.files.setCurrentIndex(idx)
         menu=QMenu(self)
         menu.addAction("Open", self.open_selected)
+        # The clicked folder, or its parent for a file; empty space uses current tab.
+        clicked = Path(self.model.filePath(idx)) if idx.isValid() else Path(self.t["Path"])
+        target = clicked.parent if idx.isValid() and not self.model.isDir(idx) else clicked
+        menu.addAction("Open PowerShell here", lambda: self.open_powershell(str(target)))
         menu.addAction("Living Documents…", self.open_living)
         menu.addAction("Create next version…", lambda: self.open_living("version"))
         menu.addAction("Create next occurrence…", lambda: self.open_living("occurrence"))
         menu.exec(self.files.viewport().mapToGlobal(point))
+
+    def open_powershell(self, directory=None):
+        from .shell import launch_powershell
+        target = directory or self.t["Path"]
+        try:
+            executable = launch_powershell(target)
+            self.message(f"Started {executable} in {target}")
+        except (OSError, ValueError) as exc:
+            self.message(f"PowerShell: {exc}")
+            QMessageBox.warning(self, "PowerShell", str(exc))
 
     def open_living(self, action=None):
         from .living_ui import LivingDocuments

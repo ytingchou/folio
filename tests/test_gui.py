@@ -15,6 +15,18 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_powershell_button_uses_active_folder(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);w=Window(p/"session.json");w.show();w.navigate(d)
+            button=next(b for b in w.findChildren(QPushButton) if b.text()=="PowerShell")
+            with patch("folio.shell.launch_powershell",return_value="pwsh.exe") as launch:
+                button.click()
+                launch.assert_called_once_with(w.t["Path"])
+            self.assertTrue(any(key=="Ctrl+Shift+P" for key, _, _ in w.shortcuts))
+            w.close()
+
     def test_living_documents_dialog(self):
         from folio.living_ui import LivingDocuments, CopyDialog, FamilyConfig
         with tempfile.TemporaryDirectory() as d:

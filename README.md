@@ -28,6 +28,7 @@ Folio 0.5 builds on the migration of the desktop interface from C# / WPF to **Py
 
 ## Features
 
+- Open PowerShell in the active or selected folder (Windows)
 - Living Documents: versioned revisions, recurring meeting series, filename templates and review history
 - Workspaces, independent tabs and active-tab recovery
 - Named, colored collapsible group chips with group/tab drag-and-drop and persisted order
@@ -46,7 +47,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.5.0 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.5.1 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -115,6 +116,7 @@ Close and reopen Folio. Your workspaces, active tab, tab groups, bookmarks and Q
 | Group tabs | `Ctrl+Shift+G` / drag tab onto chip |
 | Search current folder | `Ctrl+K` |
 | Toggle preview | `Ctrl+P` |
+| Open PowerShell here | `Ctrl+Shift+P` |
 | Organize Desktop | `Ctrl+Shift+O` |
 | See all shortcuts | `F1` |
 
@@ -164,6 +166,7 @@ The tag stores the app directory under `binaries/win-x64`; the separate Release 
 | Delete / Enter | Recycle / open selected (file view focused) |
 | Ctrl+Shift+W / Ctrl+Shift+G | New workspace / group |
 | Ctrl+P | Toggle preview |
+| Ctrl+Shift+P | Open PowerShell in the active folder |
 | Ctrl+Shift+D | Living Documents |
 | F1 | All shortcuts |
 
@@ -266,3 +269,9 @@ Additional tokens: `{year}`, `{time}`. The extension is preserved automatically.
 
 All metadata reside locally in `living-documents.sqlite3` next to the session file. Copies are created without overwriting, verified by SHA-256 and recorded as ready only after validation. An interrupted/failed copy is marked incomplete; manually inspect the destination before forgetting the metadata record. Use **Relink moved file** if an existing version was moved. No content is uploaded. This is a file-copy and review-history tool, not a PowerPoint editor or automatic document comparison service. Do not register credentials or put them in review notes. Existing JSON workspace exports do not include the separate document-family database.
 
+
+## PowerShell Here (0.5.1)
+
+On Windows, click **PowerShell** next to the address bar or press **Ctrl+Shift+P** to launch a new PowerShell console with the active tab's directory as its working directory. Right-click a folder and choose **Open PowerShell here** to open that folder; a file uses its parent folder. Empty space uses the current tab.
+
+Folio prefers an installed PowerShell 7 (`pwsh.exe`), falling back to Windows PowerShell (`powershell.exe`). No administrator elevation or shell command interpolation is used; paths are passed directly as the child process working directory. Existing PowerShell profiles are loaded normally and can override that directory. If PowerShell or the folder is unavailable, Folio shows an error instead of opening an unrelated location. The feature is Windows-only; no background shell is started.
