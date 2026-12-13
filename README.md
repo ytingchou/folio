@@ -4,6 +4,8 @@
 
 Folio 0.3 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
+**New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes).
+
 ## Screenshots
 
 ### Workspace, tab groups & Markdown preview
@@ -45,6 +47,73 @@ cd folio\binaries\win-x64
 ```
 
 Qt Widgets uses raster rendering by default. `--software-rendering` additionally sets the Qt OpenGL selection to software; no Qt Quick or browser engine is used.
+
+## Quick start — your first 5 minutes
+
+New to Folio? Follow this walkthrough to turn frequently used folders into a persistent workspace. You can try everything with a sample folder before touching real files.
+
+### 1. Launch Folio
+
+Follow the [Windows download instructions](#download-windows-1011-x64), then run `Folio.exe`. No Python installation or account is required. On a VM, use `--software-rendering` if desired.
+
+### 2. Create your first workspace
+
+1. Click **+** beside **WORKSPACES** (or press `Ctrl+Shift+W`).
+2. Name it, for example, **Engineering**.
+3. Press `Ctrl+L`, enter a folder path, and press Enter.
+4. Create another workspace named **Personal** and click between them. Each workspace remembers its own tabs.
+
+### 3. Group related folders
+
+1. Press `Ctrl+T` to open another tab, then navigate to a related folder.
+2. Select a tab and click **New group** (or press `Ctrl+Shift+G`). Name the group, for example, **Project A**.
+3. Drag another tab onto its colored group chip to join; drag a tab onto the empty end of the strip to detach.
+4. Click the group chip to collapse or expand it. Right-click the chip for group settings.
+
+### 4. Save frequently used locations
+
+- **BOOKMARKS:** Click **+** and name your current folder or provide another path, such as your project repository.
+- **QUICK LOCATIONS:** Add common destinations such as Desktop, Documents or your D: library.
+- Double-click a saved location to open it. Select it and click **Edit** or **Remove** to manage the shortcut; this does not delete the underlying folder.
+
+### 5. Preview files and personalize your view
+
+- Select a Markdown or supported text file to see the **QUICK LOOK** pane without opening a separate editor.
+- Press `Ctrl+P` to show or hide the preview.
+- Click **Theme** to switch between light and dark modes.
+- Press `Ctrl+K` to filter filenames in the current folder.
+
+### 6. Organize a messy desktop (optional)
+
+For your first run, use a small folder of disposable sample files.
+
+1. Click **Organize** (or press `Ctrl+Shift+O`).
+2. Choose the inbox (Desktop, Current folder or Browse) and a separate library path, such as `D:\Folio Library`.
+3. Click **Scan** to see classification suggestions. Review suspicious or ambiguous files individually. Use **Protect selected rows** for private files you want excluded.
+4. Optionally click **Pin categories** to create the library folders and add them to Quick Locations.
+5. Check only files you want to move. Click **Review & move checked files**, expand the detailed destination list, and confirm only after reviewing every proposed move.
+6. If needed, use **History / undo…** to restore unchanged moved files when the original paths are vacant.
+
+No files move merely by scanning. Folio does not automatically delete temporary files or move whole folders. It is not a password vault: do not use the organizer to archive plaintext credentials. See [Desktop Inbox & Organized Library](#desktop-inbox--organized-library-04) for details.
+
+### 7. Resume tomorrow
+
+Close and reopen Folio. Your workspaces, active tab, tab groups, bookmarks and Quick Locations are saved automatically. Use **Export** to save a JSON copy of your workspace configuration; **Import** can restore or merge the selected scope. Exported settings are not backups of the files themselves and can contain private paths.
+
+### Everyday cheat sheet
+
+| What you want to do | Action |
+|---|---|
+| Open a folder by path | `Ctrl+L` |
+| Create / switch workspace | `Ctrl+Shift+W` / click workspace |
+| Create / close tab | `Ctrl+T` / `Ctrl+W` |
+| Group tabs | `Ctrl+Shift+G` / drag tab onto chip |
+| Search current folder | `Ctrl+K` |
+| Toggle preview | `Ctrl+P` |
+| Organize Desktop | `Ctrl+Shift+O` |
+| See all shortcuts | `F1` |
+
+**Recommended first setup:** create three workspaces — Engineering, Personal and Research — then add Desktop, Documents and your library root to Quick Locations. Keep working files on Desktop and review older items in the Organizer once a week.
 
 ## Source development (Windows; Linux secondary)
 
