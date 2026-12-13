@@ -4,14 +4,16 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QItemSelectionModel, QLockFile, QMimeData, QRunnable, QThreadPool, Qt, QUrl, QObject, Signal
+from PySide6.QtCore import QDir, QItemSelectionModel, QLockFile, QMimeData, QRunnable, QThreadPool, Qt, QUrl, QObject, Signal, QTimer, QSize
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFileSystemModel, QHBoxLayout, QInputDialog, QLabel,
     QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QTabBar, QTextBrowser, QTreeView,
-    QVBoxLayout, QWidget)
+    QVBoxLayout, QWidget, QToolButton, QSizePolicy, QStyle, QScrollArea)
 from . import __version__
 from .state import HOME, COLORS, atomic_write, export_scope, import_scope, load, read, state_path, tab, uid, validate, workspace
-from .style import STYLE
+from .style import STYLE, DARK_STYLE
+from .tabbar import GroupTabBar
+from .tabs import units, is_group, group_key, group_id, move
 
 
 class Preview(QTextBrowser):
@@ -38,6 +40,28 @@ class Worker(QRunnable):
             self.signals.done.emit(str(exc))
 
 
+class PreviewSignals(QObject):
+    result = Signal(int, bool, str)
+
+
+class PreviewWorker(QRunnable):
+    def __init__(self, path, generation):
+        super().__init__()
+        self.path, self.generation = path, generation
+        self.signals = PreviewSignals()
+
+    def run(self):
+        try:
+            with self.path.open("rb") as f:
+                data = f.read(100001)
+            content = data[:100000].decode("utf-8-sig", errors="replace")
+            if len(data) > 100000:
+                content += "\n\n[Preview truncated]"
+            self.signals.result.emit(self.generation, self.path.suffix.lower() in (".md", ".markdown"), content)
+        except OSError as exc:
+            self.signals.result.emit(self.generation, False, str(exc))
+
+
 class Window(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
@@ -49,11 +73,27 @@ class Window(QMainWindow):
         self.cut_paths = set()
         self.busy = False
         self.worker = None
+        self._sidebar_cache = {}
+        self._tab_signature = None
+        self._shown_path = None
+        self._saved_state = None
+        self._preview_generation = 0
+        self.preview_pool = QThreadPool(self)
+        self.preview_pool.setMaxThreadCount(1)
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.timeout.connect(self.start_preview)
+        self.search_timer = QTimer(self)
+        self.search_timer.setSingleShot(True)
+        self.search_timer.timeout.connect(lambda: self.model.setNameFilters(["*" + self.search.text() + "*"] if self.search.text() else []))
         self.setWindowTitle(f"Folio · {__version__}")
         self.resize(1330, 800)
         self.setMinimumSize(880, 520)
         self.build()
         self.render()
+        self.apply_theme()
+        if self.state.get("PreviewHidden"):
+            self.preview_panel.hide()
         self.statusBar().showMessage(notice)
 
     @property
@@ -96,6 +136,8 @@ class Window(QMainWindow):
         tl.addStretch()
         self.button("Import", self.do_import, tl)
         self.button("Export", self.do_export, tl)
+        self.button("Preview", self.toggle_preview, tl, "Toggle preview · Ctrl+P")
+        self.button("Theme", self.toggle_theme, tl)
         self.button("Shortcuts  ?", self.help, tl)
         root.addWidget(top)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -106,7 +148,8 @@ class Window(QMainWindow):
         self.section("WORKSPACES", sl, self.new_workspace)
         self.workspaces = QListWidget()
         self.workspaces.currentRowChanged.connect(self.switch_workspace)
-        self.workspaces.setMaximumHeight(180)
+        self.workspaces.setMaximumHeight(160)
+        self.workspaces.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         sl.addWidget(self.workspaces)
         wr = QHBoxLayout()
         self.button("Rename", self.rename_workspace, wr)
@@ -117,7 +160,8 @@ class Window(QMainWindow):
             self.section(label, sl, lambda k=key: self.add_location(k))
             box = QListWidget()
             box.itemDoubleClicked.connect(lambda item, k=key: self.open_location(k))
-            box.setMaximumHeight(180)
+            box.setMaximumHeight(150)
+            box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
             sl.addWidget(box)
             self.locations[key] = box
             edit = QHBoxLayout()
@@ -129,7 +173,13 @@ class Window(QMainWindow):
         self.drives.addItems([d.absoluteFilePath() for d in QDir.drives()])
         self.drives.itemDoubleClicked.connect(lambda item: self.navigate(item.text()))
         sl.addWidget(self.drives)
-        split.addWidget(side)
+        sl.addStretch(1)
+        sidebar_scroll = QScrollArea()
+        sidebar_scroll.setWidgetResizable(True)
+        sidebar_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        sidebar_scroll.setWidget(side)
+        sidebar_scroll.setMinimumWidth(180)
+        split.addWidget(sidebar_scroll)
 
         center = QWidget()
         cl = QVBoxLayout(center)
@@ -143,14 +193,14 @@ class Window(QMainWindow):
         self.button("Manage", self.manage_group, group_row)
         cl.addLayout(group_row)
         tr = QHBoxLayout()
-        self.tabs = QTabBar()
-        self.tabs.setMovable(True)
+        self.tabs = GroupTabBar()
         self.tabs.setTabsClosable(True)
         self.tabs.setExpanding(False)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.currentChanged.connect(self.switch_tab)
         self.tabs.tabCloseRequested.connect(self.close_tab)
-        self.tabs.tabMoved.connect(self.tab_moved)
+        self.tabs.groupClicked.connect(self.toggle_group)
+        self.tabs.dropped.connect(self.tab_dropped)
         self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabs.customContextMenuRequested.connect(self.tab_menu)
         tr.addWidget(self.tabs, 1)
@@ -173,6 +223,8 @@ class Window(QMainWindow):
         cl.addLayout(ar)
         self.model = QFileSystemModel(self)
         self.model.setReadOnly(True)
+        # Avoid expensive custom folder icon lookup (especially UNC/network paths).
+        self.model.setOption(QFileSystemModel.Option.DontUseCustomDirectoryIcons, True)
         self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
         self.model.setNameFilterDisables(False)
         self.model.directoryLoaded.connect(self.directory_loaded)
@@ -183,6 +235,7 @@ class Window(QMainWindow):
         self.files.setUniformRowHeights(True)
         self.files.setAlternatingRowColors(True)
         self.files.setSortingEnabled(True)
+        self.files.setIconSize(QSize(16, 16))
         self.files.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.files.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.files.selectionModel().selectionChanged.connect(self.select_file)
@@ -194,7 +247,8 @@ class Window(QMainWindow):
         cl.addWidget(self.files, 1)
         split.addWidget(center)
 
-        right = QWidget()
+        right = QWidget(objectName="previewPanel")
+        self.preview_panel = right
         rl = QVBoxLayout(right)
         rl.setContentsMargins(13, 15, 13, 12)
         self.section("QUICK LOOK", rl)
@@ -219,7 +273,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -231,7 +285,12 @@ class Window(QMainWindow):
 
     def save(self):
         try:
-            atomic_write(self.path, validate(self.state), backup=True)
+            import json
+            validate(self.state)
+            signature = json.dumps(self.state, ensure_ascii=False, sort_keys=True)
+            if signature != self._saved_state:
+                atomic_write(self.path, self.state, backup=True)
+                self._saved_state = signature
         except Exception as exc:
             self.message(f"Session save failed: {exc}")
 
@@ -239,55 +298,121 @@ class Window(QMainWindow):
         self.save()
         self.render()
 
+    def sync_list(self, box, key, values):
+        signature = tuple((name, tip) for name, tip in values)
+        if self._sidebar_cache.get(key) != signature:
+            box.clear()
+            for name, tip in values:
+                box.addItem(name)
+                box.item(box.count()-1).setToolTip(tip)
+            box.setFixedHeight(min(160, max(34, len(values)*35 + 5)))
+            self._sidebar_cache[key] = signature
+
     def render(self):
         self.updating = True
         try:
-            self.workspaces.clear()
-            self.workspaces.addItems([w["Name"] for w in self.state["Workspaces"]])
+            self.sync_list(self.workspaces, "workspaces", [(w["Name"], w["Name"]) for w in self.state["Workspaces"]])
             self.workspaces.setCurrentRow(self.state["ActiveWorkspace"])
             for key, box in self.locations.items():
-                box.clear()
-                for loc in self.state[key]:
-                    box.addItem(loc["Name"])
-                    box.item(box.count()-1).setToolTip(loc["Path"])
-            self.groups.clear()
-            self.groups.addItem("All tabs", None)
-            for g in self.w["Groups"]:
-                self.groups.addItem("● " + g["Name"], g["Id"])
+                self.sync_list(box, key, [(loc["Name"], loc["Path"]) for loc in self.state[key]])
+            gsig = tuple((g["Id"], g["Name"]) for g in self.w["Groups"])
+            if self._sidebar_cache.get("groups") != gsig:
+                self.groups.clear()
+                self.groups.addItem("All tabs", None)
+                for g in self.w["Groups"]:
+                    self.groups.addItem("● " + g["Name"], g["Id"])
+                self._sidebar_cache["groups"] = gsig
             gi = self.groups.findData(self.filter_group)
             if gi < 0 or (self.filter_group and self.t["GroupId"] != self.filter_group):
                 self.filter_group = None
                 gi = 0
             self.groups.setCurrentIndex(gi)
-            while self.tabs.count():
-                self.tabs.removeTab(0)
-            groups = {g["Id"]: g for g in self.w["Groups"]}
-            active = 0
-            for t in self.w["Tabs"]:
-                if self.filter_group and t["GroupId"] != self.filter_group:
-                    continue
-                g = groups.get(t["GroupId"])
-                label = Path(t["Path"]).name or t["Path"]
-                i = self.tabs.addTab(f"{g['Name']} · {label}" if g else label)
-                self.tabs.setTabData(i, t["Id"])
-                self.tabs.setTabToolTip(i, t["Path"])
-                if g:
-                    self.tabs.setTabTextColor(i, QColor(g["Color"]))
-                if t["Id"] == self.t["Id"]:
-                    active = i
-            self.tabs.setCurrentIndex(active)
-            self.address.setText(self.t["Path"])
-            self.search.clear()
-            self.model.setNameFilters([])
+            self.render_tabs()
             self.show_path()
         finally:
             self.updating = False
 
+    def render_tabs(self):
+        groups = {g["Id"]: g for g in self.w["Groups"]}
+        tabs = {t["Id"]: t for t in self.w["Tabs"]}
+        members = {gid: [] for gid in groups}
+        for t in self.w["Tabs"]:
+            if t["GroupId"] in members:
+                members[t["GroupId"]].append(t)
+        specs = []
+        def add(t):
+            g = groups.get(t["GroupId"])
+            specs.append((t["Id"], Path(t["Path"]).name or t["Path"], t["Path"], g["Color"] if g else "", False))
+        for key in units(self.w):
+            if is_group(key):
+                gid = group_id(key)
+                if self.filter_group and gid != self.filter_group:
+                    continue
+                g = groups[gid]
+                collapsed = g["Collapsed"] and self.filter_group != gid
+                specs.append((key, ("▸ " if collapsed else "▾ ") + g["Name"] + f"  {len(members[gid])}", "Click to collapse or expand", g["Color"], True))
+                if not collapsed:
+                    for t in members[gid]:
+                        add(t)
+            elif not self.filter_group:
+                add(tabs[key])
+        signature = tuple(specs)
+        if signature != self._tab_signature:
+            self.tabs.setUpdatesEnabled(False)
+            try:
+                while self.tabs.count():
+                    self.tabs.removeTab(0)
+                self.tabs.colors.clear()
+                for key, label, tip, color, header in specs:
+                    i = self.tabs.addTab(label)
+                    self.tabs.setTabData(i, key)
+                    self.tabs.setTabToolTip(i, tip)
+                    if color:
+                        self.tabs.colors[key] = color
+                    if header:
+                        for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
+                            btn = self.tabs.tabButton(i, side)
+                            if btn:
+                                self.tabs.setTabButton(i, side, None)
+                                btn.hide()
+                    else:
+                        # Replace platform-dependent close artwork with compact text control.
+                        for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
+                            old = self.tabs.tabButton(i, side)
+                            if old:
+                                self.tabs.setTabButton(i, side, None)
+                                old.hide()
+                        btn = QToolButton()
+                        btn.setText("×")
+                        btn.setObjectName("tabClose")
+                        btn.setToolTip("Close tab")
+                        btn.clicked.connect(lambda checked=False, tid=key: self.close_id(tid))
+                        self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, btn)
+                self._tab_signature = signature
+            finally:
+                self.tabs.setUpdatesEnabled(True)
+        active = self.t["Id"]
+        keys = [self.tabs.tabData(i) for i in range(self.tabs.count())]
+        if active not in keys:
+            active = group_key(self.t["GroupId"])
+        if active in keys:
+            self.tabs.setCurrentIndex(keys.index(active))
+        self.tabs.update()
+
     def show_path(self):
         p = self.t["Path"]
+        self.address.setText(p)
+        if p == self._shown_path:
+            return
+        self._shown_path = p
+        self.search_timer.stop()
+        self.search.clear()
+        self.model.setNameFilters([])
         idx = self.model.setRootPath(p)
         self.files.setRootIndex(idx)
-        self.files.setEnabled(bool(idx.isValid() and os.path.isdir(p)))
+        self.files.setEnabled(bool(idx.isValid()))
+        self._preview_generation += 1
+        self.preview_timer.stop()
         self.preview.clear()
         self.preview_title.setText("Select a file")
         self.message(p if self.files.isEnabled() else "Folder unavailable: " + p)
@@ -298,7 +423,7 @@ class Window(QMainWindow):
 
     def search_changed(self, value):
         if not self.updating:
-            self.model.setNameFilters(["*" + value + "*"] if value else [])
+            self.search_timer.start(150)
 
     def navigate(self, path):
         p = os.path.abspath(os.path.expanduser(os.path.expandvars(path.strip().strip('"'))))
@@ -370,55 +495,90 @@ class Window(QMainWindow):
             self.changed()
 
     def new_tab(self):
-        t = tab(self.t["Path"], self.filter_group)
+        gid = self.filter_group or self.t["GroupId"]
+        t = tab(self.t["Path"], gid)
+        for g in self.w["Groups"]:
+            if g["Id"] == gid:
+                g["Collapsed"] = False
         self.w["Tabs"].append(t)
         self.w["ActiveTab"] = t["Id"]
         self.changed()
 
     def switch_tab(self, i):
         if not self.updating and i >= 0:
-            self.w["ActiveTab"] = self.tabs.tabData(i)
-            self.changed()
+            key = self.tabs.tabData(i)
+            if key and not is_group(key) and key != self.w["ActiveTab"]:
+                self.w["ActiveTab"] = key
+                self.save()
+                self.show_path()
+
+    def close_id(self, tid):
+        for i in range(self.tabs.count()):
+            if self.tabs.tabData(i) == tid:
+                self.close_tab(i)
+                return
 
     def close_tab(self, i):
         if i < 0 or len(self.w["Tabs"]) <= 1:
             return
         tid = self.tabs.tabData(i)
+        if is_group(tid):
+            return
         self.w["Tabs"] = [t for t in self.w["Tabs"] if t["Id"] != tid]
         if self.w["ActiveTab"] == tid:
             self.w["ActiveTab"] = self.w["Tabs"][-1]["Id"]
         self.changed()
 
     def cycle(self, delta):
-        if self.tabs.count():
-            self.tabs.setCurrentIndex((self.tabs.currentIndex() + delta) % self.tabs.count())
+        keys = [self.tabs.tabData(i) for i in range(self.tabs.count())]
+        indices = [i for i, k in enumerate(keys) if not is_group(k)]
+        if indices:
+            try:
+                i = indices.index(self.tabs.currentIndex())
+            except ValueError:
+                i = -1 if delta > 0 else 0
+            self.tabs.setCurrentIndex(indices[(i + delta) % len(indices)])
 
-    def tab_moved(self, old, new):
-        if self.updating:
-            return
-        visible = [self.tabs.tabData(i) for i in range(self.tabs.count())]
-        items = {t["Id"]: t for t in self.w["Tabs"]}
-        it = iter(visible)
-        self.w["Tabs"] = [items[next(it)] if t["Id"] in visible else t for t in self.w["Tabs"]]
-        self.save()
+    def toggle_group(self, gid):
+        g = next((g for g in self.w["Groups"] if g["Id"] == gid), None)
+        if g:
+            if self.filter_group == gid:
+                self.filter_group = None
+            g["Collapsed"] = not g["Collapsed"]
+            self.changed()
+
+    def tab_dropped(self, source, target, after):
+        if move(self.w, source, target, after):
+            if source == self.w["ActiveTab"]:
+                g = next((g for g in self.w["Groups"] if g["Id"] == self.t["GroupId"]), None)
+                if g:
+                    g["Collapsed"] = False
+            self.filter_group = None
+            self.changed()
 
     def tab_menu(self, point):
         i = self.tabs.tabAt(point)
         if i < 0:
             return
-        self.tabs.setCurrentIndex(i)
+        key = self.tabs.tabData(i)
         m = QMenu(self)
-        m.addAction("Assign to group…", self.assign_group)
-        m.addAction("Close tab", lambda: self.close_tab(self.tabs.currentIndex()))
+        if is_group(key):
+            gid = group_id(key)
+            m.addAction("Collapse / expand", lambda: self.toggle_group(gid))
+            m.addAction("Group settings…", lambda: self.manage_group(gid))
+        else:
+            self.tabs.setCurrentIndex(i)
+            m.addAction("Assign to group…", self.assign_group)
+            m.addAction("Close tab", lambda: self.close_id(key))
         m.exec(self.tabs.mapToGlobal(point))
 
     def new_group(self):
         name = self.ask("New group", "Group name")
         if name:
-            g = {"Id": uid(), "Name": name, "Color": COLORS[len(self.w["Groups"]) % len(COLORS)]}
+            g = {"Id": uid(), "Name": name, "Color": COLORS[len(self.w["Groups"]) % len(COLORS)], "Collapsed": False}
             self.w["Groups"].append(g)
             self.t["GroupId"] = g["Id"]
-            self.filter_group = g["Id"]
+            self.filter_group = None
             self.changed()
 
     def assign_group(self):
@@ -446,8 +606,8 @@ class Window(QMainWindow):
         self.filter_group = gid
         self.changed()
 
-    def manage_group(self):
-        gid = self.groups.currentData()
+    def manage_group(self, gid=None):
+        gid = gid or self.groups.currentData()
         g = next((g for g in self.w["Groups"] if g["Id"] == gid), None)
         if not g:
             self.message("Select a group first")
@@ -518,27 +678,52 @@ class Window(QMainWindow):
     def open_selected(self):
         self.open_index(self.files.currentIndex())
 
+    def apply_theme(self):
+        QApplication.instance().setStyleSheet(DARK_STYLE if self.state.get("Theme") == "dark" else STYLE)
+
+    def toggle_theme(self):
+        self.state["Theme"] = "light" if self.state.get("Theme") == "dark" else "dark"
+        self.apply_theme()
+        self.save()
+
+    def toggle_preview(self):
+        hidden = not self.preview_panel.isHidden()
+        self.state["PreviewHidden"] = hidden
+        self.preview_panel.setVisible(not hidden)
+        self.save()
+        self.select_file()
+
     def select_file(self, *_):
+        if not hasattr(self, "preview_panel"):
+            return
+        self._preview_generation += 1
+        self.preview_timer.stop()
         ps = self.selected()
         self.preview.clear()
         self.preview_title.setText("Select a file" if not ps else Path(ps[0]).name)
-        if len(ps) != 1:
+        if len(ps) == 1 and not self.preview_panel.isHidden():
+            p = Path(ps[0])
+            if p.suffix.lower() in (".md", ".markdown", ".txt", ".log", ".json", ".py", ".yaml", ".yml", ".csv"):
+                self.preview_timer.start(100)
+
+    def start_preview(self):
+        ps = self.selected()
+        if len(ps) != 1 or self.preview_panel.isHidden():
             return
-        p = Path(ps[0])
-        if p.suffix.lower() not in (".md", ".markdown", ".txt", ".log", ".json", ".py", ".yaml", ".yml", ".csv") or not p.is_file():
+        if self.preview_pool.activeThreadCount():
+            self.preview_timer.start(100)
             return
-        try:
-            with p.open("rb") as f:
-                data = f.read(100001)
-            content = data[:100000].decode("utf-8-sig", errors="replace")
-            if len(data) > 100000:
-                content += "\n\n[Preview truncated]"
-            if p.suffix.lower() in (".md", ".markdown"):
-                self.preview.setMarkdown(content)
-            else:
-                self.preview.setPlainText(content)
-        except OSError as exc:
-            self.message(exc)
+        worker = PreviewWorker(Path(ps[0]), self._preview_generation)
+        worker.signals.result.connect(self.finish_preview)
+        self.preview_pool.start(worker)
+
+    def finish_preview(self, generation, markdown, content):
+        if generation != self._preview_generation or self.preview_panel.isHidden():
+            return
+        if markdown:
+            self.preview.setMarkdown(content)
+        else:
+            self.preview.setPlainText(content)
 
     def safe_name(self, name):
         if not name or name in (".", "..") or any(c in name for c in '/\\:*?"<>|'):
@@ -672,6 +857,8 @@ class Window(QMainWindow):
             self.message("Please wait for the file operation to finish")
             event.ignore()
             return
+        self.preview_timer.stop()
+        self.search_timer.stop()
         self.save()
         super().closeEvent(event)
 

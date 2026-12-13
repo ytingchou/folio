@@ -6,6 +6,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 from folio.app import Window
 from folio.state import load
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+import time
 
 class GuiTests(unittest.TestCase):
     @classmethod
@@ -28,10 +31,41 @@ class GuiTests(unittest.TestCase):
             w.ask = lambda *args: "Work"
             w.new_group()
             self.assertEqual(w.t["GroupId"], w.w["Groups"][0]["Id"])
-            self.assertEqual(w.tabs.count(), 1)
-            w.groups.setCurrentIndex(0)
+            self.assertEqual(w.tabs.count(), 3)
+            gid = w.w["Groups"][0]["Id"]
+            w.toggle_group(gid)
             self.assertEqual(w.tabs.count(), 2)
-            w.tabs.moveTab(0, 1)
+            self.assertTrue(w.w["Groups"][0]["Collapsed"])
+            w.toggle_group(gid)
+            self.assertEqual(w.tabs.count(), 3)
+            ungrouped = next(t["Id"] for t in w.w["Tabs"] if not t["GroupId"])
+            w.tab_dropped(ungrouped, "group:" + gid, True)
+            self.assertTrue(all(t["GroupId"] == gid for t in w.w["Tabs"]))
+            w.tab_dropped(ungrouped, "", True)
+            self.assertIsNone(next(t for t in w.w["Tabs"] if t["Id"] == ungrouped)["GroupId"])
+            w.toggle_preview()
+            self.assertTrue(w.preview_panel.isHidden())
+            w.toggle_preview()
+            # Exercise the actual clickable group header, not only its handler.
+            header = next(i for i in range(w.tabs.count()) if w.tabs.tabData(i) == "group:" + gid)
+            QTest.mouseClick(w.tabs, Qt.MouseButton.LeftButton, pos=w.tabs.tabRect(header).center())
+            self.assertTrue(w.w["Groups"][0]["Collapsed"])
+            header = next(i for i in range(w.tabs.count()) if w.tabs.tabData(i) == "group:" + gid)
+            QTest.mouseClick(w.tabs, Qt.MouseButton.LeftButton, pos=w.tabs.tabRect(header).center())
+            self.assertFalse(w.w["Groups"][0]["Collapsed"])
+            w.toggle_theme()
+            self.assertEqual(w.state["Theme"], "dark")
+            w.toggle_theme()
+            # Native Markdown preview loads in a worker while the event loop stays responsive.
+            f = p / "README.md"
+            until = time.monotonic() + 5
+            while not w.model.index(str(f)).isValid() and time.monotonic() < until:
+                self.app.processEvents(); time.sleep(.02)
+            w.files.setCurrentIndex(w.model.index(str(f)))
+            until = time.monotonic() + 5
+            while "Hello" not in w.preview.toPlainText() and time.monotonic() < until:
+                self.app.processEvents(); time.sleep(.02)
+            self.assertIn("Hello", w.preview.toPlainText())
             w.navigate(str(p / "sub"))
             w.back()
             self.assertEqual(w.t["Path"], d)

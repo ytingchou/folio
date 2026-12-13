@@ -67,6 +67,8 @@ def validate(s):
             _name(g["Name"])
             if g.get("Color") not in COLORS:
                 g["Color"] = COLORS[(len(ids)-1) % len(COLORS)]
+        for g in gs:
+            g["Collapsed"] = bool(g.get("Collapsed", False))
         if not ts:
             ts.append(tab())
         tabids = set()
@@ -83,6 +85,8 @@ def validate(s):
                 t[key] = [_name(p) for p in seq[-100:]]
             if t.get("GroupId") not in ids:
                 t["GroupId"] = None
+        from .tabs import units
+        units(w)
         if w.get("ActiveTab") not in tabids:
             w["ActiveTab"] = ts[0]["Id"]
     for k in ("Bookmarks", "Quick"):

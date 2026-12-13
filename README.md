@@ -2,12 +2,12 @@
 
 **Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-Folio 0.2 migrates the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
+Folio 0.3 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
 ## Features
 
 - Workspaces, independent tabs and active-tab recovery
-- Named, colored tab groups with filtering, membership management and draggable tab order
+- Named, colored collapsible group chips with group/tab drag-and-drop and persisted order
 - Bookmarks and Quick Locations with editing
 - JSON import/export (all, workspace, groups, bookmarks, quick)
 - Native, asynchronous directory model, virtualized tree view, file-name filter and history
@@ -23,7 +23,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.2.0 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.3.0 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -67,6 +67,7 @@ The Windows workflow runs state and offscreen UI tests, packages and smoke-tests
 | Ctrl+Shift+N | New folder |
 | Delete / Enter | Recycle / open selected (file view focused) |
 | Ctrl+Shift+W / Ctrl+Shift+G | New workspace / group |
+| Ctrl+P | Toggle preview |
 | F1 | All shortcuts |
 
 ## Data and recovery
@@ -75,12 +76,28 @@ Windows uses `%LOCALAPPDATA%\Folio\session.json`, preserving the original WPF ve
 
 ## Current limitations and testing
 
-- First PySide6 port; not yet a complete Windows Explorer replacement.
-- Named colored tab groups are draggable via their tabs and filterable, but are not yet full Chrome-style collapsible group chips.
+- Not yet a complete Windows Explorer replacement.
+- Drag tabs onto chips to join; drag onto another tab to adopt its group, or onto the empty end of the strip to detach. Drag group chips as blocks. Click a chip to collapse/expand; right-click for settings.
 - File copy/move conflicts stop instead of overwriting. Multi-file operations may partially complete before an error; no undo yet.
-- UI tests run headlessly and executable startup is smoke-tested; manual Windows VM UX and memory benchmarks are still needed. No performance numbers are claimed yet.
+- UI tests run headlessly and the packaged executable is smoke-tested. CI also publishes a synthetic benchmark; a real Windows VM run is still needed for machine-specific results.
 - Python/Qt Widgets source runs on Linux where the required platform libraries are installed; portable Linux distribution is not yet published.
 
 ## Dependencies
 
 PySide6 Essentials and its Qt libraries are provided under their upstream license terms (including applicable LGPL/GPL licensing); the portable layout keeps Qt shared libraries separate from the executable. Python, PyInstaller and Send2Trash retain their respective upstream licenses. See their respective projects for license texts and source availability. The software itself currently has no separately declared source license.
+
+## Performance and appearance (0.3)
+
+- Light/dark themes, compact sidebar, collapsible color chips, and toggleable preview.
+- Reuse unchanged tab/sidebar widgets and the active model; debounce filtering and preview requests.
+- Markdown previews read at most 100 KB on a background worker; stale results are discarded.
+- Avoid costly custom directory icons. Qt Widgets raster rendering does not require a dedicated GPU.
+- Identical session snapshots are not rewritten, but each real state change is still persisted atomically.
+
+Benchmark the installed portable app on your VM, using an isolated temporary 5,000-file fixture:
+
+```powershell
+.\Folio.exe --benchmark benchmark-local.json --software-rendering
+```
+
+The benchmark report records entrypoint-to-window, entrypoint-to-directory-ready, resident/working-set and peak memory, tab-switch median/p95, and environment details. Fixture creation and OS process loader time are excluded from startup measurements. CI uses offscreen rendering; for actual VM results run the command interactively on the VM with its normal display. The report is also published with each release. These synthetic measurements do not guarantee network-folder performance.

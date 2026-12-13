@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional new release tag, e.g. v0.2.0'
+        description: 'Optional new release tag, e.g. v0.3.0'
         required: false
         type: string
 permissions:
@@ -31,13 +31,25 @@ jobs:
           $proc = Start-Process -FilePath dist/Folio/Folio.exe -ArgumentList '--smoke-test','--software-rendering' -PassThru
           if (-not $proc.WaitForExit(30000)) { $proc.Kill(); throw 'Portable smoke test timed out' }
           if ($proc.ExitCode -ne 0) { throw "Portable smoke test failed: $($proc.ExitCode)" }
+      - name: Benchmark packaged app (software/offscreen)
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD "benchmark-windows.json"
+          $proc = Start-Process -FilePath dist/Folio/Folio.exe -ArgumentList '--benchmark', $report, '--software-rendering' -PassThru
+          if (-not $proc.WaitForExit(90000)) { $proc.Kill(); throw 'Benchmark timed out' }
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path $report)) { throw "Benchmark failed: $($proc.ExitCode)" }
+          Get-Content $report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-benchmark-windows
+          path: benchmark-windows.json
       - uses: actions/upload-artifact@v4
         with:
           name: Folio-win-x64
           path: dist/Folio/
   release:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.2.0')
+      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.3.0')
     needs: build
     runs-on: windows-latest
     permissions:
@@ -48,10 +60,14 @@ jobs:
         with:
           name: Folio-win-x64
           path: binaries/win-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: Folio-benchmark-windows
+          path: benchmark
       - name: Commit portable application to release tag
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version || 'v0.2.0' }}
+          VERSION: ${{ inputs.version || 'v0.3.0' }}
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
           git fetch --tags
@@ -60,6 +76,7 @@ jobs:
           $oversize = Get-ChildItem binaries/win-x64 -File -Recurse | Where-Object { $_.Length -gt 99MB }
           if ($oversize) { throw "Oversized Git files: $oversize" }
           Get-FileHash binaries/win-x64/Folio.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio.exe" } | Set-Content binaries/win-x64/SHA256SUMS.txt
+          Copy-Item benchmark/benchmark-windows.json binaries/win-x64/benchmark-windows.json
           Compress-Archive -Path binaries/win-x64/* -DestinationPath Folio-win-x64.zip
           Get-FileHash Folio-win-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio-win-x64.zip" } | Set-Content SHA256SUMS.txt
           git config user.name "github-actions[bot]"
@@ -72,5 +89,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.2.0' }}
-        run: gh release create "$env:VERSION" Folio-win-x64.zip SHA256SUMS.txt --title "Folio $env:VERSION" --generate-notes --verify-tag
+          VERSION: ${{ inputs.version || 'v0.3.0' }}
+        run: gh release create "$env:VERSION" Folio-win-x64.zip SHA256SUMS.txt benchmark/benchmark-windows.json --title "Folio $env:VERSION" --generate-notes --verify-tag
