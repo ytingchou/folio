@@ -111,6 +111,8 @@ def validate(s):
             _name(item["Path"])
     i = s.get("ActiveWorkspace", 0)
     s["ActiveWorkspace"] = min(max(i, 0), len(ws)-1) if type(i) is int else 0
+    from .productivity import validate_tools
+    validate_tools(s)
     return s
 
 

@@ -15,6 +15,26 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_split_restore_and_probe_failure(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);sub=p/"sub";sub.mkdir()
+            w=Window(p/"session.json");w.show();w.navigate(d);w.toggle_split()
+            self.assertTrue(w.w["SplitEnabled"])
+            w.split_address.setText(str(sub));w.split_go()
+            self.assertEqual(w.w["SplitPath"],str(sub))
+            self.assertTrue(w.split_files.isEnabled())
+            self.assertTrue(any(key=="Ctrl+Alt+P" for key,_,_ in w.shortcuts))
+            w.close()
+            restored=Window(p/"session.json");restored.show()
+            self.assertEqual(restored.w["SplitPath"],str(sub))
+            self.assertFalse(restored.split_panel.isHidden())
+            with patch("folio.productivity.network_path",return_value=True),patch.object(restored.probe,"check",side_effect=lambda path,cb:cb(False,"timeout")):
+                before=restored.t["Path"];restored.navigate(str(p/"offline"))
+                self.assertEqual(restored.t["Path"],before)
+                self.assertIn("network-offline",restored.coach_policy.last)
+            restored.close()
+
     def test_contextual_coach(self):
         from folio.coach_ui import GuideDialog
         with tempfile.TemporaryDirectory() as d:

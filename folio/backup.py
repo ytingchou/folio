@@ -23,6 +23,7 @@ SCOPES={
  "Context Center metadata":"context",
  "Living Documents metadata":"living",
  "Organizer settings & history":"organizer",
+ "Productivity rules & path mappings":"productivity",
 }
 DOC_FIELDS={
  "families":("id","name","template","cadence","custom_days","anchor_day"),
@@ -97,6 +98,7 @@ def bundle(state,session_path,scope="all"):
     if scope=="session":return deepcopy(state)
     data={}
     if scope=="all":data["session"]=deepcopy(state)
+    if scope=="productivity":data["tools"]=deepcopy(state.get("Tools",{"collections":[],"mappings":[]}))
     if scope=="context":
         data["context"]=deepcopy(state["Context"])
         data["workspaces"]=[{"id":w["Id"],"name":w["Name"]} for w in state["Workspaces"]]
@@ -160,12 +162,14 @@ def import_backup(state,session_path,obj,scope="all"):
         legacy="all" if scope in ("all","session") else scope
         if legacy not in ("all","workspace","groups","bookmarks","quick"):raise ValueError("Select a matching Folio backup")
         return import_scope(state,legacy,obj),None
-    if obj.get("version")!=1 or obj.get("scope") not in ("all","context","living","organizer","workspace") or not isinstance(obj.get("data"),dict):raise ValueError("Unsupported Folio backup")
+    if obj.get("version")!=1 or obj.get("scope") not in ("all","context","living","organizer","workspace","productivity") or not isinstance(obj.get("data"),dict):raise ValueError("Unsupported Folio backup")
     actual=obj["scope"];data=obj["data"]
     if scope!=actual:raise ValueError(f"Backup is {actual}; choose the corresponding import scope")
     candidate=deepcopy(state)
     if actual=="workspace":candidate=merge_workspace(state,data)
     if actual=="all":candidate=validate(deepcopy(data["session"]))
+    if actual=="productivity":
+        candidate["Tools"]=deepcopy(data["tools"]);validate(candidate)
     if actual=="context":
         context=validate_context(deepcopy(data["context"]))
         # Map saved workspace identities by exact ID or unique matching name. Keep
@@ -204,7 +208,7 @@ def import_backup(state,session_path,obj,scope="all"):
                 if digest in known:continue
                 known.add(digest);batch["imported_archive"]=True
                 name="imported-"+digest+".json";p=stage/name;atomic_write(p,batch);changes.append((p,hdir/name))
-        if actual in ("all","context","workspace"):
+        if actual in ("all","context","workspace","productivity"):
             p=stage/"new-session.json";atomic_write(p,candidate);changes.append((p,path))
         # Save a complete pre-import recovery bundle before any replacements.
         recovery=path.with_name("pre-import-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")

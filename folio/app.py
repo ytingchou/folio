@@ -95,6 +95,9 @@ class Window(QMainWindow):
         self.setWindowTitle(f"Folio · {__version__}")
         self.resize(1330, 800)
         self.setMinimumSize(880, 520)
+        from .productivity_ui import Probe
+        self.probe=Probe(self);self.nav_generation=0;self.split_generation=0;self.split_panel=None
+        self._network_ready=None
         self.build()
         self.render()
         self.apply_theme()
@@ -147,6 +150,7 @@ class Window(QMainWindow):
         self.button("Export", self.do_export, tl)
         self.button("Preview", self.toggle_preview, tl, "Toggle preview · Ctrl+P")
         self.button("Theme", self.toggle_theme, tl)
+        self.button("Commands", self.open_palette, tl, "Command palette · Ctrl+Alt+P")
         self.button("Coach", self.open_guide, tl, "Find a goal or get contextual help · Ctrl+Shift+H")
         root.addWidget(top)
         from .coach_ui import CoachBar
@@ -259,7 +263,9 @@ class Window(QMainWindow):
         self.files.setColumnWidth(1, 100)
         self.files.setColumnWidth(2, 125)
         self.files.setColumnWidth(3, 155)
-        cl.addWidget(self.files, 1)
+        self.file_split=QSplitter(Qt.Orientation.Horizontal)
+        self.file_split.addWidget(self.files)
+        cl.addWidget(self.file_split, 1)
         split.addWidget(center)
 
         right = QWidget(objectName="previewPanel")
@@ -289,7 +295,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+H", "Folio Coach", self.open_guide), ("Ctrl+Shift+C", "Context Center", self.open_context), ("Ctrl+Shift+S", "Capture workspace", self.capture_context), ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Alt+P", "Command palette", self.open_palette), ("Ctrl+Alt+S", "Split view", self.toggle_split), ("Ctrl+Alt+R", "Batch rename", self.batch_rename), ("Ctrl+Shift+H", "Folio Coach", self.open_guide), ("Ctrl+Shift+C", "Context Center", self.open_context), ("Ctrl+Shift+S", "Capture workspace", self.capture_context), ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -345,6 +351,7 @@ class Window(QMainWindow):
             self.groups.setCurrentIndex(gi)
             self.render_tabs()
             self.show_path()
+            self.sync_split()
         finally:
             self.updating = False
 
@@ -386,26 +393,9 @@ class Window(QMainWindow):
                     if color:
                         self.tabs.colors[key] = color
                     if header:
-                        for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
-                            btn = self.tabs.tabButton(i, side)
-                            if btn:
-                                self.tabs.setTabButton(i, side, None)
-                                btn.hide()
-                                btn.deleteLater()
-                    else:
-                        # Replace platform-dependent close artwork with compact text control.
-                        for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
-                            old = self.tabs.tabButton(i, side)
-                            if old:
-                                self.tabs.setTabButton(i, side, None)
-                                old.hide()
-                                old.deleteLater()
-                        btn = QToolButton()
-                        btn.setText("×")
-                        btn.setObjectName("tabClose")
-                        btn.setToolTip("Close tab")
-                        btn.clicked.connect(lambda checked=False, tid=key: self.close_id(tid))
-                        self.tabs.setTabButton(i, QTabBar.ButtonPosition.RightSide, btn)
+                        for side in (QTabBar.ButtonPosition.LeftSide,QTabBar.ButtonPosition.RightSide):
+                            btn=self.tabs.tabButton(i,side)
+                            if btn:btn.hide()
                 self._tab_signature = signature
             finally:
                 self.tabs.setUpdatesEnabled(True)
@@ -423,6 +413,20 @@ class Window(QMainWindow):
         if p == self._shown_path:
             return
         self._shown_path = p
+        self.nav_generation+=1
+        generation=self.nav_generation
+        from .productivity import network_path
+        if network_path(p) and self._network_ready!=p:
+            self.files.setEnabled(False);self.files.clearSelection();self._preview_generation+=1;self.preview_timer.stop();self.preview.clear();self.preview_title.setText("Folder unavailable while checking");self.future_banner.hide()
+            self.message("Checking network folder…")
+            def done(ok,msg):
+                if generation!=self.nav_generation or self.t["Path"]!=p:return
+                if ok:
+                    self._network_ready=p;self._shown_path=None;self.show_path()
+                else:
+                    self.message(msg+" · "+p);self.coach_bar.show_event("network-offline")
+            self.probe.check(p,done);return
+        self._network_ready=None
         self.search_timer.stop()
         self.search.clear()
         if self.model.nameFilters():
@@ -463,22 +467,27 @@ class Window(QMainWindow):
             self.coach_bar.show_event("no-results")
 
     def navigate(self, path):
-        p = os.path.abspath(os.path.expanduser(os.path.expandvars(path.strip().strip('"'))))
-        if not os.path.isdir(p):
-            self.message("Folder unavailable: " + p)
-            self.coach_bar.show_event("invalid-path")
-            return
-        self.coach_bar.clear("invalid-path")
-        self.coach_bar.clear("no-results")
-        self.coach_search_timer.stop()
-        t = self.t
-        if p == t["Path"]:
-            return
-        t["Back"] = (t["Back"] + [t["Path"]])[-100:]
-        t["Forward"] = []
-        t["Path"] = p
-        self.changed()
-
+        from .productivity import remap,network_path
+        raw=os.path.expanduser(os.path.expandvars(path.strip().strip('"')))
+        p=os.path.abspath(remap(raw,self.state["Tools"]["mappings"]))
+        self.nav_generation+=1;generation=self.nav_generation;tid=self.t["Id"]
+        def done(ok,msg):
+            if generation!=self.nav_generation or self.t["Id"]!=tid:return
+            if not ok:
+                self.message((msg or "Folder unavailable")+": "+p)
+                self.coach_bar.show_event("network-offline" if network_path(p) else "invalid-path");return
+            self.coach_bar.clear()
+            self.coach_search_timer.stop()
+            t=self.t
+            if p==t["Path"]:
+                if not self.files.isEnabled():self._shown_path=None;self._network_ready=p;self.show_path()
+                return
+            t["Back"]=(t["Back"]+[t["Path"]])[-100:];t["Forward"]=[];t["Path"]=p
+            self._network_ready=p;self.changed()
+        if network_path(p):
+            self.message("Checking network folder…");self.probe.check(p,done)
+        else:done(os.path.isdir(p),"")
+ 
     def back(self):
         if self.t["Back"]:
             self.t["Forward"].append(self.t["Path"])
@@ -497,6 +506,9 @@ class Window(QMainWindow):
     def refresh(self):
         # QFileSystemModel watches paths; rebuilding its root requests a fresh listing.
         p = self.t["Path"]
+        from .productivity import network_path
+        if network_path(p):
+            self._shown_path=None;self.show_path();return
         self.model.setRootPath("")
         self.files.setRootIndex(self.model.setRootPath(p))
         self.message("Refreshed " + p)
@@ -709,12 +721,12 @@ class Window(QMainWindow):
             self.navigate(self.state[key][i]["Path"])
 
     def selected(self):
-        return [self.model.filePath(i) for i in self.files.selectionModel().selectedRows(0) if i.isValid()]
+        return [self.model.filePath(i) for i in self.files.selectionModel().selectedRows(0) if i.isValid()] if self.files.isEnabled() else []
 
     def open_index(self, i):
-        if i.isValid():
+        if self.files.isEnabled() and i.isValid():
             p = self.model.filePath(i)
-            if os.path.isdir(p):
+            if self.model.isDir(i):
                 self.navigate(p)
             else:
                 from .context import record_for
@@ -749,6 +761,7 @@ class Window(QMainWindow):
             self.files.setCurrentIndex(idx)
         menu=QMenu(self)
         menu.addAction("Open", self.open_selected)
+        menu.addAction("Batch rename…", self.batch_rename)
         # The clicked folder, or its parent for a file; empty space uses current tab.
         clicked = Path(self.model.filePath(idx)) if idx.isValid() else Path(self.t["Path"])
         target = clicked.parent if idx.isValid() and not self.model.isDir(idx) else clicked
@@ -863,32 +876,36 @@ class Window(QMainWindow):
             self.preview.setPlainText(content)
 
     def safe_name(self, name):
-        if not name or name in (".", "..") or any(c in name for c in '/\\:*?"<>|'):
-            raise ValueError("Invalid file name")
-        return name
+        from .productivity import safe_filename
+        return safe_filename(name)
 
     def new_folder(self):
+        if not self.files.isEnabled():self.coach_bar.show_event("network-offline");return
         n = self.ask("New folder", "Name")
         if n:
             try:
-                (Path(self.t["Path"]) / self.safe_name(n)).mkdir()
+                dest=Path(self.t["Path"])/self.safe_name(n)
+                self.run_job(lambda:dest.mkdir(),"Creating folder…")
             except Exception as exc:
                 self.message(exc)
 
     def rename_file(self):
-        ps = self.selected()
-        if len(ps) != 1:
-            return
-        p = Path(ps[0])
-        n = self.ask("Rename", "Name", p.name)
-        if n and n != p.name:
+        ps=self.selected()
+        if len(ps)!=1:return
+        p=Path(ps[0]);n=self.ask("Rename","Name",p.name)
+        if n and n!=p.name:
             try:
-                dst = p.with_name(self.safe_name(n))
-                if dst.exists():
-                    raise FileExistsError(str(dst))
-                p.rename(dst)
-            except Exception as exc:
-                self.message(exc)
+                dst=p.with_name(self.safe_name(n))
+                if self.model.isDir(self.model.index(str(p))):
+                    if self.confirm("Rename folder? Folder rename is not in the file undo journal."):
+                        self.run_job(lambda: self.rename_folder(p,dst),"Renaming folder…")
+                else:self.transaction([(p,dst)])
+            except Exception as exc:self.message(str(exc));self.coach_bar.show_event("rename-conflict")
+
+    @staticmethod
+    def rename_folder(p,dst):
+        if os.path.lexists(dst):raise FileExistsError(str(dst))
+        p.rename(dst)
 
     def copy(self):
         ps = self.selected()
@@ -919,6 +936,7 @@ class Window(QMainWindow):
         self.busy = False
         self.worker = None
         self.message(error or "File operation completed")
+        if error:self.coach_bar.show_event("operation-failed")
 
     def paste(self):
         mime = QApplication.clipboard().mimeData()
@@ -927,6 +945,12 @@ class Window(QMainWindow):
         sources = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
         target = Path(self.t["Path"])
         moving = set(self.cut_paths)
+        if not self.files.isEnabled():self.coach_bar.show_event("network-offline");return
+        if moving and all(str(src) in moving for src in sources):
+            if self.busy:return
+            self.transaction([(src,target/src.name) for src in sources]);return
+        if moving:
+            self.message("Clipboard changed; copy again or cut the intended files.");return
         def job():
             plans = [(src, target / src.name) for src in sources]
             for src, dst in plans:
@@ -948,6 +972,29 @@ class Window(QMainWindow):
             return
         self.cut_paths.clear()
         self.run_job(job, f"Processing {len(sources)} items…")
+
+    def legacy_move(self):
+        if self.busy or not self.files.isEnabled():return
+        mime=QApplication.clipboard().mimeData()
+        if not mime or not mime.hasUrls():return
+        sources=[Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+        if not sources or set(map(str,sources))!=self.cut_paths:
+            self.message("Cut the source items within Folio first");return
+        target=Path(self.t["Path"])
+        if not self.confirm("Move cut items using the OS filesystem? Same-drive folder moves are NOT undoable in File journal. For reviewed cross-drive file moves use Organizer."):return
+        from .organizer import protected_path,load_settings
+        protected=load_settings(self.path).get("protected",[])
+        def job():
+            plans=[(a,target/a.name) for a in sources]
+            for a,b in plans:
+                if protected_path(a,protected) or protected_path(b,protected):raise ValueError("Protected path")
+                if os.path.lexists(b):raise FileExistsError(str(b))
+                if a.is_dir() and a.resolve() in b.resolve().parents:raise ValueError("Cannot move into itself")
+            for a,b in plans:
+                # Only same-volume folders here: cross-volume regular files use Organizer.
+                if a.stat().st_dev!=b.parent.stat().st_dev:raise ValueError("Cross-drive move requires Organizer or copy then verify manually")
+                a.rename(b)
+        self.run_job(job,"Moving folders without undo journal…")
 
     def recycle(self):
         ps = self.selected()
@@ -981,7 +1028,7 @@ class Window(QMainWindow):
             if path:
                 try:
                     data=read(path)
-                    if scope in ("all","session","context","living","organizer") and not self.confirm("Restore selected metadata scope? Existing settings in that scope may be replaced. No actual files are moved or deleted."):
+                    if scope in ("all","session","context","living","organizer","productivity") and not self.confirm("Restore selected metadata scope? Existing settings in that scope may be replaced. No actual files are moved or deleted."):
                         return
                     candidate,recovery=import_backup(self.state,self.path,data,scope)
                     self.state=candidate
@@ -1009,6 +1056,144 @@ class Window(QMainWindow):
             if ok:(self.do_export if choice=="Export metadata" else self.do_import)()
         elif target=="shell":self.open_powershell()
         elif target=="main":self.address.setFocus()
+        elif target in ("palette","split","rename","journal","collections","mapping","quick-access","terminal"):
+            {"palette":self.open_palette,"split":lambda:None if self.w.get("SplitEnabled") else self.toggle_split(),"rename":self.batch_rename,"journal":self.journal,"collections":self.collections,"mapping":self.mappings,"quick-access":self.import_quick,"terminal":self.terminal_settings}[target]()
+
+
+    def productivity_commands(self):
+        return [
+            ("Split view / 雙窗格",self.toggle_split),("Batch rename / 批次改名",self.batch_rename),
+            ("File journal / 復原操作",self.journal),("Move cut folders (same drive, no journal) / 搬移資料夾",self.legacy_move),("Smart collections / 智慧集合",self.collections),
+            ("Path mappings / 路徑映射",self.mappings),("Import Windows Quick Access / 匯入快速存取",self.import_quick),
+            ("Configure workspace terminal / 終端機設定",self.terminal_settings),("Launch workspace shortcut / 開啟工作區終端機",self.terminal_launch),
+            ("Coach / 教學",self.open_guide),("Context Center / 工作情境",self.open_context),
+            ("Living Documents / 版本",self.open_living),("Organizer / 整理桌面",self.open_organizer),
+            ("PowerShell here",self.open_powershell),("Export / 匯出",self.do_export),("Import / 匯入",self.do_import),
+            ("New workspace / 新工作區",self.new_workspace),("New tab / 新分頁",self.new_tab),("Shortcuts / 快捷鍵",self.help)]
+    def open_palette(self):
+        from .productivity_ui import palette
+        palette(self)
+    def toggle_split(self):
+        self.w["SplitEnabled"]=not self.w.get("SplitEnabled",False)
+        self.w.setdefault("SplitPath",self.t["Path"]);self.save();self.sync_split()
+    def sync_split(self):
+        enabled=self.w.get("SplitEnabled",False)
+        if not enabled:
+            if self.split_panel:self.split_panel.hide();self.split_generation+=1;self._split_shown=None
+            return
+        if self.split_panel is None:
+            panel=QWidget();l=QVBoxLayout(panel);l.setContentsMargins(3,0,0,0)
+            r=QHBoxLayout();self.split_address=QLineEdit();r.addWidget(self.split_address,1)
+            self.split_address.returnPressed.connect(self.split_go)
+            self.button("Go",self.split_go,r);l.addLayout(r)
+            self.split_model=QFileSystemModel(self);self.split_model.setReadOnly(True);self.split_model.setOption(QFileSystemModel.Option.DontUseCustomDirectoryIcons,True)
+            self.split_model.setFilter(QDir.Filter.AllEntries|QDir.Filter.NoDotAndDotDot)
+            self.split_files=QTreeView();self.split_files.setModel(self.split_model);self.split_files.setRootIsDecorated(False);self.split_files.setItemsExpandable(False);self.split_files.setUniformRowHeights(True);self.split_files.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
+            self.split_files.doubleClicked.connect(self.split_open);l.addWidget(self.split_files,1)
+            row=QHBoxLayout()
+            self.button("Copy →",lambda:self.split_transfer(False,False),row);self.button("Move →",lambda:self.split_transfer(False,True),row)
+            self.button("← Copy",lambda:self.split_transfer(True,False),row);self.button("← Move",lambda:self.split_transfer(True,True),row);l.addLayout(row)
+            self.split_panel=panel;self.file_split.addWidget(panel);self.file_split.setSizes([400,400]);self._split_shown=None
+        self.split_panel.show()
+        p=self.w.get("SplitPath",self.t["Path"])
+        if p!=self._split_shown or self.w["Id"]!=getattr(self,"_split_workspace",None):self.split_load(p,False)
+    def split_go(self):self.split_load(self.split_address.text(),True)
+    def split_load(self,path,save):
+        from .productivity import network_path,remap
+        p=os.path.abspath(remap(path,self.state["Tools"]["mappings"]));self.split_generation+=1;g=self.split_generation;wid=self.w["Id"]
+        self._split_shown=p;self._split_workspace=wid;self.split_address.setText(p);self.split_files.setEnabled(False)
+        def done(ok,msg):
+            if g!=self.split_generation or wid!=self.w["Id"] or not self.w.get("SplitEnabled"):return
+            if not ok:self.message(msg or "Second folder unavailable");self.coach_bar.show_event("network-offline");return
+            idx=self.split_model.setRootPath(p);self.split_files.setRootIndex(idx);self.split_files.setEnabled(idx.isValid())
+            if save:self.w["SplitPath"]=p;self.save()
+        if network_path(p):self.probe.check(p,done)
+        else:done(os.path.isdir(p),"Second folder unavailable")
+    def split_open(self,i):
+        if not self.split_files.isEnabled():return
+        p=self.split_model.filePath(i)
+        if self.split_model.isDir(i):self.split_load(p,True)
+        else:QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+    def split_transfer(self,reverse,move):
+        if not self.split_files.isEnabled() or not self.files.isEnabled():self.coach_bar.show_event("network-offline");return
+        paths=[self.split_model.filePath(i) for i in self.split_files.selectionModel().selectedRows(0)] if reverse else self.selected()
+        if not paths:self.coach_bar.show_event("split-selection");return
+        dest=Path(self.t["Path"] if reverse else self._split_shown)
+        plans=[(Path(p),dest/Path(p).name) for p in paths]
+        if not self.confirm(f"{'Move' if move else 'Copy'} {len(plans)} items to {dest}?"):return
+        if move:self.transaction(plans)
+        else:
+            def job():
+                for a,b in plans:
+                    if a.is_symlink() or not a.is_file():raise ValueError("Split copy supports regular files only")
+                    if os.path.lexists(b):raise FileExistsError(str(b))
+                for a,b in plans:
+                    with a.open("rb") as src,b.open("xb") as dst:shutil.copyfileobj(src,dst)
+            self.run_job(job,"Copying files…")
+    def batch_rename(self):
+        from .productivity_ui import RenameDialog
+        paths=self.selected()
+        if not paths:self.coach_bar.show_event("rename-selection");return
+        RenameDialog(self,paths).exec()
+    def transaction(self,plans):
+        from .productivity import transact
+        def job():
+            p,b=transact(self.path,plans)
+            if any(r["status"]!="moved" for r in b["records"]):raise ValueError("Partial operation; inspect File journal. "+str(next((r.get("error","") for r in b["records"] if r.get("error")),"")))
+        self.run_job(job,"Recording and moving files…")
+    def journal(self):
+        from .productivity import journals,undo
+        rows=journals(self.path)
+        if not rows:self.coach_bar.show_event("journal-empty");return
+        options=[]
+        for p in rows[:100]:
+            try:b=read(p);options.append(p.name+" · "+", ".join(f"{r['status']}: {Path(r['source']).name}" for r in b["records"][:4]))
+            except Exception:options.append(p.name+" · unreadable")
+        val,ok=QInputDialog.getItem(self,"File journal","Select local batch to inspect / undo",options,0,False)
+        if ok:
+            p=rows[options.index(val)];b=read(p)
+            dialog=QMessageBox(self);dialog.setWindowTitle("File journal");dialog.setTextFormat(Qt.TextFormat.PlainText);dialog.setText("Restore unchanged moved files if original paths are vacant?")
+            dialog.setDetailedText("\n".join(f"{r['status']}: {r['source']} → {r['destination']} {r.get('error','')}" for r in b["records"]))
+            dialog.setStandardButtons(QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+            if dialog.exec()==QMessageBox.StandardButton.Yes:
+                def job():
+                    b=undo(self.path,p)
+                    if any(r.get("error") for r in b["records"]):raise ValueError("Some records could not be undone; inspect journal")
+                self.run_job(job,"Restoring unchanged files…")
+    def collections(self):
+        from .productivity_ui import Collections
+        Collections(self).exec()
+    def mappings(self):
+        from .productivity_ui import mapping_dialog
+        mapping_dialog(self)
+    def import_quick(self):
+        from .productivity_ui import quick_access
+        if self.busy:return
+        data=[]
+        def job():data.extend(quick_access())
+        self.busy=True;self.worker=Worker(job)
+        def done(error):
+            self.job_done(error)
+            if error:self.coach_bar.show_event("quick-error");return
+            existing={os.path.normcase(r["Path"]) for r in self.state["Quick"]}
+            new=[r for r in data if os.path.normcase(r["Path"]) not in existing]
+            if new and self.confirm(f"Add {len(new)} Windows Quick Access folders to Quick Locations?"):
+                self.state["Quick"].extend(new);self.changed()
+            else:self.message("No new Quick Locations imported")
+        self.worker.signals.done.connect(done);QThreadPool.globalInstance().start(self.worker)
+    def terminal_settings(self):
+        kind,ok=QInputDialog.getItem(self,"Workspace shortcut","Application",["PowerShell","VS Code","WSL"],0,False)
+        if not ok:return
+        from .productivity import absolute
+        folder=self.ask("Workspace shortcut","Starting folder",self.w.get("Terminal",{}).get("folder",self.t["Path"]))
+        if folder and absolute(folder):self.w["Terminal"]={"kind":kind,"folder":folder};self.save()
+    def terminal_launch(self):
+        from .productivity_ui import launch_tool
+        from .productivity import remap
+        data=self.w.get("Terminal")
+        if not data:self.coach_bar.show_event("terminal-unset");return
+        folder=remap(data["folder"],self.state["Tools"]["mappings"])
+        self.run_job(lambda:launch_tool(data["kind"],folder),"Launching workspace shortcut…")
 
     def help(self):
         QMessageBox.information(self, "Keyboard shortcuts", "\n".join(f"{key:22} {name}" for key,name,_ in self.shortcuts))
@@ -1021,6 +1206,7 @@ class Window(QMainWindow):
         self.preview_timer.stop()
         self.search_timer.stop()
         self.coach_search_timer.stop()
+        self.probe.timer.stop();self.probe.pending.clear()
         self.auto_snapshot("Session closed")
         self.save()
         super().closeEvent(event)

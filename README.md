@@ -2,11 +2,17 @@
 
 **Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-Folio 0.6.1 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
+Folio 0.7.0 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
 **New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes), or ask [Folio Coach](#folio-coach--help-at-the-moment-you-need-it-061) what you want to do.
 
 ## Screenshots
+
+### Productivity workspace — split view
+
+![Dual folder panes with explicit transfer buttons](docs/screenshots/productivity-split.webp)
+
+[Batch rename preview](docs/screenshots/productivity-rename.webp) · [Coach file journal guide](docs/screenshots/productivity-coach.webp).
 
 ### Folio Coach — help when you get stuck
 
@@ -36,9 +42,13 @@ Additional actual screens: [Workspace Timeline](docs/screenshots/context-timelin
 
 ![Folio organizer displaying file categories, protected credentials and review-before-move controls](docs/screenshots/desktop-organizer.webp)
 
-*Actual Folio v0.4.0 / v0.5.0 / v0.6.0 / v0.6.1 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
+*Actual Folio v0.4.0 / v0.5.0 / v0.6.0 / v0.6.1 / v0.7.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
 
 ## Features
+
+- Command palette, workspace split view, batch rename and local file transaction journal
+- Saved Smart Collections, Windows Quick Access import, path mappings and workspace launch shortcuts
+- Bounded background network path checks and retry assistance
 
 - Folio Coach: contextual help, bilingual goal-based search, and feature shortcuts without startup popups
 - Context Center: workspace lenses, intent and lifecycle, focus, timeline, radar, file families, relationships and Future Me
@@ -62,7 +72,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.6.1 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.7.0 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -137,6 +147,9 @@ Click **Coach** (or press `Ctrl+Shift+H`) and describe what you are trying to do
 | Toggle preview | `Ctrl+P` |
 | Open PowerShell here | `Ctrl+Shift+P` |
 | Organize Desktop | `Ctrl+Shift+O` |
+| Command palette | `Ctrl+Alt+P` |
+| Split view | `Ctrl+Alt+S` |
+| Batch rename | `Ctrl+Alt+R` |
 | Ask Folio Coach | `Ctrl+Shift+H` |
 | See all shortcuts | `F1` |
 
@@ -157,6 +170,25 @@ Folio does not show random tips on startup. Coach waits for a specific difficult
 The Coach window also covers workspace recovery, capture, timeline, inbox radar, relationships, Future Me, and the other advanced features. Search by goal, switch between English and Traditional Chinese, and jump into the relevant feature. No need to read every lesson in order.
 
 Context tips can be dismissed for the current session, are rate-limited per event, and can be disabled in Coach settings. The search and triggers are deterministic, local rules and phrase matching, not a generative AI model. No external service, API key, telemetry, document reading, or query logging is required for Coach. Tips never automatically move, rename, or delete files. Coach covers known interaction difficulties; it does not infer arbitrary user intent, monitor other applications, or detect every possible error.
+
+## Productivity Foundation (0.7.0)
+
+Open **Commands** or press **Ctrl+Alt+P**. Find actions by English or Traditional Chinese labels, or switch a workspace. Each feature has a bilingual Coach lesson, searchable by goal, and relevant inline tips when an operation cannot proceed.
+
+| Feature | First steps |
+|---|---|
+| Split view | Ctrl+Alt+S → second folder → Go. Select regular files in either pane and review Copy/Move arrows. Second folder and visibility are saved per workspace. |
+| Batch rename | Select regular files → Ctrl+Alt+R → prefix/suffix/find/replace/numbering → inspect planned names → confirm. Extensions preserved; case-only changes and cycles rejected. |
+| File journal | Commands → File journal → choose batch → expand details → confirm undo. Local write-ahead intent, identity and SHA-256 checks; only unchanged files and vacant original locations. |
+| Smart Collections | New rule → folder, filename glob and recent days → Scan selected. Immediate regular files only, at most 5000 directory entries, excludes protected paths; no file content or automatic moves. |
+| Quick Access import | Commands → Import Windows Quick Access → confirm additions to Quick Locations. Windows Shell may expose recent folders as well as pinned ones. |
+| Path mappings | Commands → Path mappings → Add mapping. The longest whole-prefix match applies on explicit navigation, collection scans and launch shortcut, without changing files or stored references. |
+| Workspace launch shortcut | Configure workspace terminal → choose PowerShell, VS Code or WSL and folder. Launch explicitly via Commands. Windows only, app must be installed; no arbitrary imported executable or command. |
+| Network folders | UNC and Windows remote/unknown drives use a bounded background probe (4 seconds, max two outstanding). On failure, previous navigation remains or restored folder is disabled; reconnect, retry, or switch workspace. |
+
+Important boundaries: same-volume regular files only for the transaction journal (no overwrites, no cross-volume or directory undo). For same-drive folder moves, cut items and use **Move cut folders (same drive, no journal)**, explicitly confirming no undo. Use the existing Organizer for reviewed cross-drive regular-file moves. Copies are not reversible by the journal. Interrupted operations may leave both copies, or a journal record requiring inspection; Folio never deletes a conflicting original to resolve it. Existing local journal remains local and is deliberately not imported or executed from metadata backups. The general session/complete backup contains collections, mappings, and workspace split/launch settings; the Productivity rules & path mappings scope imports/exports only those two rule lists. Workspace-scoped backups retain split and launch settings.
+
+Network probes are not cancellation of underlying OS I/O; SMB may still stall after a successful probe, particularly for native Qt directory loading, or when a mapping becomes unavailable mid-operation. No guarantee of zero UI latency on all network paths. Linux local GUI tests and mocked probe failures are not substitutes for testing a disconnected corporate Windows share.
 
 ## Source development (Windows; Linux secondary)
 
@@ -206,6 +238,9 @@ The tag stores the app directory under `binaries/win-x64`; the separate Release 
 | Ctrl+Shift+C | Context Center |
 | Ctrl+Shift+S | Capture workspace and selected references |
 | Ctrl+Shift+D | Living Documents |
+| Ctrl+Alt+P | Command palette |
+| Ctrl+Alt+S | Split view |
+| Ctrl+Alt+R | Batch rename |
 | Ctrl+Shift+H | Folio Coach |
 | F1 | All shortcuts |
 
@@ -217,7 +252,7 @@ Windows uses `%LOCALAPPDATA%\Folio\session.json`, preserving the original WPF ve
 
 - Not yet a complete Windows Explorer replacement.
 - Drag tabs onto chips to join; drag onto another tab to adopt its group, or onto the empty end of the strip to detach. Drag group chips as blocks. Click a chip to collapse/expand; right-click for settings.
-- File copy/move conflicts stop instead of overwriting. Multi-file operations may partially complete before an error; no undo yet.
+- File copy/move conflicts stop instead of overwriting. Multi-file operations may partially complete. Same-volume regular-file moves and renames support guarded journal undo; copy, recycle, folder moves and cross-volume moves are not covered by this journal.
 - UI tests run headlessly and the packaged executable is smoke-tested. CI also publishes a synthetic benchmark; a real Windows VM run is still needed for machine-specific results.
 - Python/Qt Widgets source runs on Linux where the required platform libraries are installed; portable Linux distribution is not yet published.
 

@@ -80,6 +80,36 @@ Lesson("navigation","main","Find a folder or clear a filter","找不到資料夾
 ("按 Ctrl+L 檢查完整資料夾路徑，再按 Enter。","用 Quick Locations 或 Back／Up 返回已知資料夾。","若篩選後沒有檔案，清空搜尋框並按 F5。","若已登錄檔案被搬移，使用 Context 或 Living Documents 的 Relink。")),
 )
 
+LESSONS += (
+Lesson("palette","palette","Find any command","命令面板：快速找到功能","command palette 快捷 命令 面板 功能 搜尋",
+("Press Ctrl+Alt+P or click Commands.","Type a goal, command or workspace name; choose a result and press Enter or double-click."),
+("按 Ctrl+Alt+P 或點 Commands。","輸入功能或工作區名稱，選擇結果後按 Enter 或雙擊。")),
+Lesson("split","split","Compare two folders side by side","雙窗格：比較與搬移檔案","split dual pane compare copy move 雙窗格 比較 搬移 左右",
+("Press Ctrl+Alt+S. Enter the second folder and click Go.","Select files on either side; use Copy or Move arrows. Review the destination.","Move uses the journal for same-volume regular files."),
+("按 Ctrl+Alt+S，輸入第二個資料夾後按 Go。","選擇任一側的檔案，使用 Copy 或 Move 箭頭，確認目的地。","同磁碟一般檔案的 Move 會記錄復原紀錄。"),"Split copy/move supports regular files; no overwrite.","雙窗格複製／搬移支援一般檔案，不覆寫。"),
+Lesson("rename","rename","Rename many files safely","批次重新命名：預覽新名稱","batch rename number prefix suffix replace 批次 改名 重新命名 編號",
+("Select files and press Ctrl+Alt+R.","Enter prefix, suffix, find/replace text or sequential numbering.","Inspect proposed names. Confirm; conflicts stop before changes."),
+("選取檔案，按 Ctrl+Alt+R。","輸入前綴、後綴、尋找取代或流水號。","檢查預覽後確認；名稱衝突會阻止操作。")),
+Lesson("journal","journal","Undo a file move or rename","檔案操作紀錄：安全復原","journal undo transaction restore rename moved 復原 撤銷 搬移 操作紀錄",
+("Open Commands → File journal.","Choose a batch and expand detailed status.","Confirm undo; only unchanged files with vacant original paths can be restored."),
+("開啟 Commands → File journal。","選擇一批紀錄並展開詳細狀態。","確認復原，只能還原未改變且原位置未被占用的檔案。"),"Same-volume regular-file moves and renames only. No imported history is executable.","限同磁碟一般檔案改名／搬移；不執行匯入的歷史紀錄。"),
+Lesson("collections","collections","Find files with a saved rule","智慧集合：儲存動態篩選規則","smart collection saved filter glob rule 智慧集合 篩選 規則",
+("Open Commands → Smart collections → New rule.","Set a folder, filename glob (e.g. *.log) and recent days (0 = any).","Scan selected; double-click a result to navigate to its parent."),
+("開啟 Commands → Smart collections → New rule。","設定資料夾、檔名規則（如 *.log）和最近天數（0 不限）。","按 Scan selected；雙擊結果開啟所在資料夾。"),"Only immediate regular files, up to 5000 entries; sensitive files excluded.","只掃描第一層一般檔案，最多 5000 筆，排除敏感檔。"),
+Lesson("mapping","mapping","Map paths on another computer","路徑映射：跨電腦切換資料夾","mapping drive migration path alias 路徑映射 磁碟 不同 電腦",
+("Open Commands → Path mappings.","Add original and replacement absolute folders.","Navigate to an old path; the longest matching prefix is replaced."),
+("開啟 Commands → Path mappings。","新增來源與替代的絕對資料夾路徑。","導航至舊路徑時，會使用最長符合的路徑前綴替代。"),"Navigation only; no physical file moves or rewriting metadata.","僅影響導航，不搬移檔案或重寫中繼資料。"),
+Lesson("quickaccess","quick-access","Import Windows Quick Access folders","匯入 Windows 快速存取","quick access explorer windows import 快速存取 匯入 檔案總管",
+("Open Commands → Import Windows Quick Access.","Wait for Windows Shell to list exposed filesystem folders.","Confirm adding new locations to Folio Quick Locations."),
+("開啟 Commands → Import Windows Quick Access。","等候 Windows Shell 列出可用資料夾。","確認新增至 Folio Quick Locations。"),"Windows only; Shell exposure may include recent folders, not just pins.","限 Windows；Shell 可能包含最近資料夾，不只釘選。"),
+Lesson("terminal","terminal","Save a workspace launch shortcut","工作區終端機捷徑","workspace terminal vscode wsl shell 終端機 捷徑",
+("Open Commands → Configure workspace terminal.","Choose PowerShell, VS Code or WSL and a starting folder.","Use Launch workspace shortcut explicitly when needed."),
+("開啟 Commands → Configure workspace terminal。","選擇 PowerShell、VS Code 或 WSL 及啟動資料夾。","需要時手動使用 Launch workspace shortcut。"),"No arbitrary imported commands or automatic execution.","不執行任意匯入指令或自動啟動。"),
+Lesson("network","main","Recover from an unavailable network folder","網路磁碟：斷線與逾時","network smb unc disconnected timeout share 網路磁碟 斷線 逾時",
+("Wait for the bounded network check or switch to a local workspace.","Reconnect the mapped drive or VPN, then retry the address or F5.","Use Path mappings if your drive letter changed."),
+("等候有限時間的網路檢查，或切換到本機工作區。","重新連接磁碟或 VPN 後，重試路徑或 F5。","磁碟代號變更可使用 Path mappings。"),"Successful probes cannot guarantee later OS/SMB requests won't stall.","檢查成功不保證後續 OS／SMB 請求不會延遲。"),
+)
+
 BY_ID={l.id:l for l in LESSONS}
 TIPS={
  "invalid-path":("navigation","Folder unavailable. Check the path or use a saved location.","資料夾不存在或無法存取，請檢查路徑或改用快速位置。"),
@@ -98,6 +128,16 @@ TIPS={
  "version-plan":("versions","Check the source file, naming date and version before creating the copy.","請檢查來源檔案、命名日期與版本後再建立副本。"),
  "recurrence-plan":("recurring","Check the source occurrence and next date before creating the copy.","請確認來源期別與下一次日期後再建立副本。"),
  "recurring-mode":("recurring","Use a recurring family, not Version only, to create the next meeting.","要建立下一次會議，需選週期性 Family，而不是 Version only。"),
+ "rename-selection":("rename","Select regular files first, then open Batch rename.","先選取一般檔案，再開啟批次改名。"),
+ "rename-conflict":("rename","Choose distinct unused names; review the preview.","請設定不同且尚未使用的名稱，並檢查預覽。"),
+ "split-selection":("split","Select files on the source pane before pressing an arrow.","先在來源窗格選擇檔案，再按箭頭。"),
+ "operation-failed":("journal","Check the local journal for partial moves and recovery options.","請查看本機操作紀錄，了解部分完成及復原選項。"),
+ "journal-empty":("journal","No local file transactions yet. Rename or move regular files to begin.","尚無本機交易紀錄，可從一般檔案改名或搬移開始。"),
+ "collection-empty":("collections","Create a saved rule before scanning.","先建立智慧集合規則再掃描。"),
+ "mapping-invalid":("mapping","Both original and replacement folders must be absolute paths.","來源及替代資料夾都必須是絕對路徑。"),
+ "quick-error":("quickaccess","Windows Shell could not enumerate Quick Access. Add locations manually if needed.","Windows Shell 無法列出快速存取，必要時手動新增位置。"),
+ "terminal-unset":("terminal","Configure a workspace launch shortcut first.","請先設定此工作區終端機捷徑。"),
+ "network-offline":("network","Network path unavailable. Reconnect or switch to another folder; retry when ready.","網路路徑無法使用，請重新連線或切換資料夾，再重試。"),
 }
 
 def search(query):
@@ -116,6 +156,16 @@ def search(query):
       "future":r"下次.*提醒|未來.*自己|future me",
       "relations":r"檔案關聯|關聯地圖|relationship graph",
       "shell":r"powershell|終端機",
+      "palette":r"命令面板|command palette",
+      "split":r"雙窗格|split view|side by side",
+      "rename":r"批次.*改名|batch rename|批次.*命名",
+      "journal":r"撤銷|復原.*搬移|undo.*(?:rename|move)|操作紀錄",
+      "collections":r"智慧集合|smart collections|saved filter",
+      "mapping":r"路徑映射|path mapping|磁碟代號",
+      "quickaccess":r"快速存取|quick access",
+      "network":r"網路磁碟|斷線|network drive|smb|timeout",
+      "terminal":r"工作區.*終端機|workspace terminal|wsl",
+
     }
     scored=[]
     for n,lesson in enumerate(LESSONS):
