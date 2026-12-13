@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional release tag, e.g. v0.1.0 (binary committed to release tag)'
+        description: 'Optional new release tag, e.g. v0.2.0'
         required: false
         type: string
 permissions:
@@ -14,20 +14,30 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-python@v5
         with:
-          dotnet-version: '8.0.x'
-      - run: dotnet run --project tests/StateChecks -c Release
-      - run: dotnet publish src/Folio -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest discover -s tests -p "test_*.py" -v
+      - run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name Folio run_folio.py
+      - name: Verify portable executable launches
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath dist/Folio/Folio.exe -ArgumentList '--smoke-test','--software-rendering' -PassThru
+          if (-not $proc.WaitForExit(30000)) { $proc.Kill(); throw 'Portable smoke test timed out' }
+          if ($proc.ExitCode -ne 0) { throw "Portable smoke test failed: $($proc.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: Folio-win-x64
-          path: dist/Folio.exe
+          path: dist/Folio/
   release:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.1.0')
+      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.2.0')
     needs: build
     runs-on: windows-latest
     permissions:
@@ -38,16 +48,20 @@ jobs:
         with:
           name: Folio-win-x64
           path: binaries/win-x64
-      - name: Commit portable binary to release tag
+      - name: Commit portable application to release tag
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version || 'v0.1.0' }}
+          VERSION: ${{ inputs.version || 'v0.2.0' }}
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
           git fetch --tags
           git show-ref --verify --quiet "refs/tags/$env:VERSION"
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists' }
+          $oversize = Get-ChildItem binaries/win-x64 -File -Recurse | Where-Object { $_.Length -gt 99MB }
+          if ($oversize) { throw "Oversized Git files: $oversize" }
           Get-FileHash binaries/win-x64/Folio.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio.exe" } | Set-Content binaries/win-x64/SHA256SUMS.txt
+          Compress-Archive -Path binaries/win-x64/* -DestinationPath Folio-win-x64.zip
+          Get-FileHash Folio-win-x64.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio-win-x64.zip" } | Set-Content SHA256SUMS.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f binaries
@@ -58,5 +72,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.1.0' }}
-        run: gh release create "$env:VERSION" binaries/win-x64/Folio.exe binaries/win-x64/SHA256SUMS.txt --title "Folio $env:VERSION" --generate-notes --verify-tag
+          VERSION: ${{ inputs.version || 'v0.2.0' }}
+        run: gh release create "$env:VERSION" Folio-win-x64.zip SHA256SUMS.txt --title "Folio $env:VERSION" --generate-notes --verify-tag

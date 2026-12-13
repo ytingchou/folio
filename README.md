@@ -1,64 +1,86 @@
 # Folio
 
-**Your files. Your focus.** A Windows-first, local-first file manager designed for task switching and productive workflows. All implemented features are available for free; no subscription, account, telemetry, or cloud service.
+**Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-## Features (v0.1.0)
-- Workspaces with independent tabs, tab groups and active-tab recovery.
-- Create, rename, remove and filter named tab groups; assign or ungroup tabs.
-- Persistent bookmarks and Quick Locations with editable names and paths.
-- JSON import/export: complete session, current workspace, groups, bookmarks, and quick locations.
-- Asynchronous directory listing, virtualized file rows, folder filtering, navigation history.
-- Preview Markdown headings and lists plus text/JSON/log files, capped at 100,000 characters; no browser or remote content fetching.
-- File and folder open, rename, copy, cut, paste, create folders, Recycle Bin.
-- Keyboard shortcut guide (F1).
-- Automatic session saves after workspace/navigation changes; atomic replacement, forced best-effort disk flush, and previous-session backup.
+Folio 0.2 migrates the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
-## Getting started
-Windows 10/11 x64. Obtain the portable executable from a successful Actions build or a release. For restricted corporate networks, a release workflow can commit the executable directly into a version tag:
+## Features
+
+- Workspaces, independent tabs and active-tab recovery
+- Named, colored tab groups with filtering, membership management and draggable tab order
+- Bookmarks and Quick Locations with editing
+- JSON import/export (all, workspace, groups, bookmarks, quick)
+- Native, asynchronous directory model, virtualized tree view, file-name filter and history
+- Native Qt Markdown and text preview; links/resources are not fetched
+- Open, create folders, rename, OS file clipboard copy/paste, cut/move, Recycle Bin
+- Central keyboard shortcuts guide
+- Atomic session persistence, backup recovery and single-instance lock
+
+## Download (Windows 10/11 x64)
+
+Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/releases), extract it, and launch `Folio.exe`. Keep the `_internal` directory beside the executable: the app uses dynamic Qt and Python libraries bundled by PyInstaller. No Python installation required.
+
+For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
+
 ```powershell
-git clone --branch v0.1.0 --depth 1 https://github.com/ytingchou/folio.git
-.\folio\binaries\win-x64\Folio.exe
-```
-The example works after the repository and tag are published. For software rendering on GPUs unavailable in virtual machines:
-```powershell
+git clone --branch v0.2.0 --depth 1 https://github.com/ytingchou/folio.git
+cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
-No administrator access is needed by design. File access is subject to your Windows permissions.
 
-## Build from source
-Install .NET 8 SDK on Windows.
-```powershell
-dotnet run --project src/Folio
-dotnet run --project tests/StateChecks -c Release
-dotnet publish src/Folio -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
+Qt Widgets uses raster rendering by default. `--software-rendering` additionally sets the Qt OpenGL selection to software; no Qt Quick or browser engine is used.
+
+## Source development (Windows; Linux secondary)
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python run_folio.py
 ```
-Run the Windows build workflow manually with a new version input (e.g. v0.1.0) to create a version tag and GitHub release. Leaving the input blank builds an artifact only. No binary is committed to main.
 
-## Keyboard shortcuts
+Tests:
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Windows portable build:
+```powershell
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name Folio run_folio.py
+.\dist\Folio\Folio.exe
+```
+
+The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.3.0`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
+
+## Shortcuts
+
 | Shortcut | Action |
 |---|---|
 | Ctrl+T / Ctrl+W | New / close tab |
-| Ctrl+Tab / Ctrl+Shift+Tab | Switch tabs |
-| Ctrl+L | Address |
-| Ctrl+K | Filter current folder |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+L / Ctrl+K | Address / filter files |
 | Alt+Left / Right / Up | Back / forward / parent |
-| F5 | Refresh |
-| F2 | Rename selected |
-| Ctrl+C / X / V | Internal file clipboard |
+| F5 / F2 | Refresh / rename |
+| Ctrl+C / X / V | Copy / cut / paste files (file view focused) |
 | Ctrl+Shift+N | New folder |
-| Delete | Recycle selected (confirmation) |
-| Enter | Open selected |
+| Delete / Enter | Recycle / open selected (file view focused) |
+| Ctrl+Shift+W / Ctrl+Shift+G | New workspace / group |
 | F1 | All shortcuts |
 
-## Persistence and privacy
-State is stored in `%LOCALAPPDATA%\Folio\session.json` with a previous version at `session.json.bak`. Startup restores valid state or falls back to the previous version. An abrupt outage during disk writes can still lose the newest change; export periodically. JSON exports contain local paths and should be shared carefully. Import does not execute files. Importing all replaces state only after confirmation; other scopes append.
+## Data and recovery
 
-## Current limitations
-This is a first implementation, not a full Windows Explorer replacement. No measured RAM/latency claims yet. Markdown rendering is basic, groups use a selector rather than Chrome-style draggable colored chips, and clipboard is internal. There is no Linux build, shell namespace integration, file operation undo, or full crash/power-loss validation yet. Windows build and integration testing are required before describing the software as production-ready. Avoid using multiple instances concurrently.
+Windows uses `%LOCALAPPDATA%\Folio\session.json`, preserving the original WPF version's JSON schema; old group colors are added automatically. Linux uses `~/.local/share/Folio/session.json`. Each state mutation saves with an atomic replacement and fsync. A previous valid state is retained in `session.json.bak`; a lock prevents multiple instances writing concurrently. Sudden power loss can still lose the newest mutation. Exports contain local paths and should be shared carefully.
 
-## Roadmap
-- Colored collapsible groups with drag-and-drop and keyboard commands
-- Full Markdown, image preview, dual pane, quick location palette
-- Multi-instance coordination, crash recovery fault tests
-- Safe file operations with conflict previews and undo, native clipboard integration
-- Benchmark startup, peak/idle memory, large directories and software-rendered VM performance
+## Current limitations and testing
+
+- First PySide6 port; not yet a complete Windows Explorer replacement.
+- Named colored tab groups are draggable via their tabs and filterable, but are not yet full Chrome-style collapsible group chips.
+- File copy/move conflicts stop instead of overwriting. Multi-file operations may partially complete before an error; no undo yet.
+- UI tests run headlessly and executable startup is smoke-tested; manual Windows VM UX and memory benchmarks are still needed. No performance numbers are claimed yet.
+- Python/Qt Widgets source runs on Linux where the required platform libraries are installed; portable Linux distribution is not yet published.
+
+## Dependencies
+
+PySide6 Essentials and its Qt libraries are provided under their upstream license terms (including applicable LGPL/GPL licensing); the portable layout keeps Qt shared libraries separate from the executable. Python, PyInstaller and Send2Trash retain their respective upstream licenses. See their respective projects for license texts and source availability. The software itself currently has no separately declared source license.

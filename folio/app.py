@@ -1,0 +1,709 @@
+from __future__ import annotations
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QDir, QItemSelectionModel, QLockFile, QMimeData, QRunnable, QThreadPool, Qt, QUrl, QObject, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFileSystemModel, QHBoxLayout, QInputDialog, QLabel,
+    QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QTabBar, QTextBrowser, QTreeView,
+    QVBoxLayout, QWidget)
+from . import __version__
+from .state import HOME, COLORS, atomic_write, export_scope, import_scope, load, read, state_path, tab, uid, validate, workspace
+from .style import STYLE
+
+
+class Preview(QTextBrowser):
+    def loadResource(self, kind, url):
+        # A local Markdown file must never trigger network requests or load arbitrary images.
+        return None
+
+
+class WorkerSignals(QObject):
+    done = Signal(str)
+
+
+class Worker(QRunnable):
+    def __init__(self, job):
+        super().__init__()
+        self.job = job
+        self.signals = WorkerSignals()
+
+    def run(self):
+        try:
+            self.job()
+            self.signals.done.emit("")
+        except Exception as exc:
+            self.signals.done.emit(str(exc))
+
+
+class Window(QMainWindow):
+    def __init__(self, path=None):
+        super().__init__()
+        self.path = Path(path or state_path())
+        self.state, notice = load(self.path)
+        validate(self.state)
+        self.updating = False
+        self.filter_group = None
+        self.cut_paths = set()
+        self.busy = False
+        self.worker = None
+        self.setWindowTitle(f"Folio · {__version__}")
+        self.resize(1330, 800)
+        self.setMinimumSize(880, 520)
+        self.build()
+        self.render()
+        self.statusBar().showMessage(notice)
+
+    @property
+    def w(self):
+        return self.state["Workspaces"][self.state["ActiveWorkspace"]]
+
+    @property
+    def t(self):
+        return next(t for t in self.w["Tabs"] if t["Id"] == self.w["ActiveTab"])
+
+    def button(self, text, cb, layout, tip=""):
+        b = QPushButton(text)
+        b.clicked.connect(lambda checked=False: cb())
+        if tip:
+            b.setToolTip(tip)
+        layout.addWidget(b)
+        return b
+
+    def section(self, txt, layout, add=None):
+        row = QHBoxLayout()
+        label = QLabel(txt)
+        label.setObjectName("section")
+        row.addWidget(label)
+        row.addStretch()
+        if add:
+            self.button("+", add, row)
+        layout.addLayout(row)
+
+    def build(self):
+        central = QWidget()
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.setCentralWidget(central)
+        top = QWidget(objectName="top")
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(16, 10, 16, 10)
+        tl.addWidget(QLabel("FOLIO", objectName="brand"))
+        tl.addWidget(QLabel("Your files. Your focus.", objectName="muted"))
+        tl.addStretch()
+        self.button("Import", self.do_import, tl)
+        self.button("Export", self.do_export, tl)
+        self.button("Shortcuts  ?", self.help, tl)
+        root.addWidget(top)
+        split = QSplitter(Qt.Orientation.Horizontal)
+        root.addWidget(split, 1)
+        side = QWidget(objectName="sidebar")
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(12, 15, 12, 12)
+        self.section("WORKSPACES", sl, self.new_workspace)
+        self.workspaces = QListWidget()
+        self.workspaces.currentRowChanged.connect(self.switch_workspace)
+        self.workspaces.setMaximumHeight(180)
+        sl.addWidget(self.workspaces)
+        wr = QHBoxLayout()
+        self.button("Rename", self.rename_workspace, wr)
+        self.button("Remove", self.remove_workspace, wr)
+        sl.addLayout(wr)
+        self.locations = {}
+        for key, label in (("Bookmarks", "BOOKMARKS"), ("Quick", "QUICK LOCATIONS")):
+            self.section(label, sl, lambda k=key: self.add_location(k))
+            box = QListWidget()
+            box.itemDoubleClicked.connect(lambda item, k=key: self.open_location(k))
+            box.setMaximumHeight(180)
+            sl.addWidget(box)
+            self.locations[key] = box
+            edit = QHBoxLayout()
+            self.button("Edit", lambda k=key: self.edit_location(k), edit)
+            self.button("Remove", lambda k=key: self.remove_location(k), edit)
+            sl.addLayout(edit)
+        self.section("DEVICES", sl)
+        self.drives = QListWidget()
+        self.drives.addItems([d.absoluteFilePath() for d in QDir.drives()])
+        self.drives.itemDoubleClicked.connect(lambda item: self.navigate(item.text()))
+        sl.addWidget(self.drives)
+        split.addWidget(side)
+
+        center = QWidget()
+        cl = QVBoxLayout(center)
+        cl.setContentsMargins(13, 12, 13, 8)
+        group_row = QHBoxLayout()
+        self.groups = QComboBox()
+        self.groups.currentIndexChanged.connect(self.switch_group)
+        group_row.addWidget(self.groups, 1)
+        self.button("New group", self.new_group, group_row)
+        self.button("Group tab", self.assign_group, group_row)
+        self.button("Manage", self.manage_group, group_row)
+        cl.addLayout(group_row)
+        tr = QHBoxLayout()
+        self.tabs = QTabBar()
+        self.tabs.setMovable(True)
+        self.tabs.setTabsClosable(True)
+        self.tabs.setExpanding(False)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.currentChanged.connect(self.switch_tab)
+        self.tabs.tabCloseRequested.connect(self.close_tab)
+        self.tabs.tabMoved.connect(self.tab_moved)
+        self.tabs.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tabs.customContextMenuRequested.connect(self.tab_menu)
+        tr.addWidget(self.tabs, 1)
+        self.button("+", self.new_tab, tr, "New tab · Ctrl+T")
+        cl.addLayout(tr)
+        nr = QHBoxLayout()
+        for label, cb, tip in (("←", self.back, "Back"), ("→", self.forward, "Forward"), ("↑", self.up, "Parent"), ("⟳", self.refresh, "Refresh")):
+            self.button(label, cb, nr, tip)
+        self.address = QLineEdit()
+        self.address.returnPressed.connect(lambda: self.navigate(self.address.text()))
+        nr.addWidget(self.address, 1)
+        self.button("Go", lambda: self.navigate(self.address.text()), nr)
+        cl.addLayout(nr)
+        ar = QHBoxLayout()
+        for label, cb in (("New folder", self.new_folder), ("Copy", self.copy), ("Cut", self.cut), ("Paste", self.paste), ("Rename", self.rename_file), ("Recycle", self.recycle)):
+            self.button(label, cb, ar)
+        self.search = QLineEdit(placeholderText="Filter files…")
+        self.search.textChanged.connect(self.search_changed)
+        ar.addWidget(self.search, 1)
+        cl.addLayout(ar)
+        self.model = QFileSystemModel(self)
+        self.model.setReadOnly(True)
+        self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
+        self.model.setNameFilterDisables(False)
+        self.model.directoryLoaded.connect(self.directory_loaded)
+        self.files = QTreeView()
+        self.files.setModel(self.model)
+        self.files.setRootIsDecorated(False)
+        self.files.setItemsExpandable(False)
+        self.files.setUniformRowHeights(True)
+        self.files.setAlternatingRowColors(True)
+        self.files.setSortingEnabled(True)
+        self.files.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        self.files.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
+        self.files.selectionModel().selectionChanged.connect(self.select_file)
+        self.files.doubleClicked.connect(lambda i: self.open_index(i))
+        self.files.setColumnWidth(0, 320)
+        self.files.setColumnWidth(1, 100)
+        self.files.setColumnWidth(2, 125)
+        self.files.setColumnWidth(3, 155)
+        cl.addWidget(self.files, 1)
+        split.addWidget(center)
+
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(13, 15, 13, 12)
+        self.section("QUICK LOOK", rl)
+        self.preview_title = QLabel("Select a file")
+        self.preview_title.setWordWrap(True)
+        self.preview_title.setStyleSheet("font-size:16px; font-weight:600;")
+        rl.addWidget(self.preview_title)
+        self.preview = Preview()
+        self.preview.setOpenLinks(False)
+        self.preview.setOpenExternalLinks(False)
+        rl.addWidget(self.preview, 1)
+        split.addWidget(right)
+        split.setSizes([220, 740, 310])
+        split.setStretchFactor(1, 1)
+        self.split = split
+        self.shortcuts = []
+        for shortcut, label, handler in (
+            ("Ctrl+T", "New tab", self.new_tab), ("Ctrl+W", "Close tab", lambda: self.close_tab(self.tabs.currentIndex())),
+            ("Ctrl+Tab", "Next tab", lambda: self.cycle(1)), ("Ctrl+Shift+Tab", "Previous tab", lambda: self.cycle(-1)),
+            ("Ctrl+L", "Address", lambda: (self.address.setFocus(), self.address.selectAll())),
+            ("Ctrl+K", "Filter files", self.search.setFocus), ("Alt+Left", "Back", self.back), ("Alt+Right", "Forward", self.forward),
+            ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
+            ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
+            ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
+            ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
+            if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
+                sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(handler)
+            self.shortcuts.append((shortcut, label, sc))
+
+    def message(self, text):
+        self.statusBar().showMessage(str(text))
+
+    def save(self):
+        try:
+            atomic_write(self.path, validate(self.state), backup=True)
+        except Exception as exc:
+            self.message(f"Session save failed: {exc}")
+
+    def changed(self):
+        self.save()
+        self.render()
+
+    def render(self):
+        self.updating = True
+        try:
+            self.workspaces.clear()
+            self.workspaces.addItems([w["Name"] for w in self.state["Workspaces"]])
+            self.workspaces.setCurrentRow(self.state["ActiveWorkspace"])
+            for key, box in self.locations.items():
+                box.clear()
+                for loc in self.state[key]:
+                    box.addItem(loc["Name"])
+                    box.item(box.count()-1).setToolTip(loc["Path"])
+            self.groups.clear()
+            self.groups.addItem("All tabs", None)
+            for g in self.w["Groups"]:
+                self.groups.addItem("● " + g["Name"], g["Id"])
+            gi = self.groups.findData(self.filter_group)
+            if gi < 0 or (self.filter_group and self.t["GroupId"] != self.filter_group):
+                self.filter_group = None
+                gi = 0
+            self.groups.setCurrentIndex(gi)
+            while self.tabs.count():
+                self.tabs.removeTab(0)
+            groups = {g["Id"]: g for g in self.w["Groups"]}
+            active = 0
+            for t in self.w["Tabs"]:
+                if self.filter_group and t["GroupId"] != self.filter_group:
+                    continue
+                g = groups.get(t["GroupId"])
+                label = Path(t["Path"]).name or t["Path"]
+                i = self.tabs.addTab(f"{g['Name']} · {label}" if g else label)
+                self.tabs.setTabData(i, t["Id"])
+                self.tabs.setTabToolTip(i, t["Path"])
+                if g:
+                    self.tabs.setTabTextColor(i, QColor(g["Color"]))
+                if t["Id"] == self.t["Id"]:
+                    active = i
+            self.tabs.setCurrentIndex(active)
+            self.address.setText(self.t["Path"])
+            self.search.clear()
+            self.model.setNameFilters([])
+            self.show_path()
+        finally:
+            self.updating = False
+
+    def show_path(self):
+        p = self.t["Path"]
+        idx = self.model.setRootPath(p)
+        self.files.setRootIndex(idx)
+        self.files.setEnabled(bool(idx.isValid() and os.path.isdir(p)))
+        self.preview.clear()
+        self.preview_title.setText("Select a file")
+        self.message(p if self.files.isEnabled() else "Folder unavailable: " + p)
+
+    def directory_loaded(self, path):
+        if os.path.normcase(path) == os.path.normcase(self.t["Path"]):
+            self.message(f"{self.model.rowCount(self.files.rootIndex()):,} items · {path}")
+
+    def search_changed(self, value):
+        if not self.updating:
+            self.model.setNameFilters(["*" + value + "*"] if value else [])
+
+    def navigate(self, path):
+        p = os.path.abspath(os.path.expanduser(os.path.expandvars(path.strip().strip('"'))))
+        if not os.path.isdir(p):
+            self.message("Folder unavailable: " + p)
+            return
+        t = self.t
+        if p == t["Path"]:
+            return
+        t["Back"] = (t["Back"] + [t["Path"]])[-100:]
+        t["Forward"] = []
+        t["Path"] = p
+        self.changed()
+
+    def back(self):
+        if self.t["Back"]:
+            self.t["Forward"].append(self.t["Path"])
+            self.t["Path"] = self.t["Back"].pop()
+            self.changed()
+
+    def forward(self):
+        if self.t["Forward"]:
+            self.t["Back"].append(self.t["Path"])
+            self.t["Path"] = self.t["Forward"].pop()
+            self.changed()
+
+    def up(self):
+        self.navigate(str(Path(self.t["Path"]).parent))
+
+    def refresh(self):
+        # QFileSystemModel watches paths; rebuilding its root requests a fresh listing.
+        p = self.t["Path"]
+        self.model.setRootPath("")
+        self.files.setRootIndex(self.model.setRootPath(p))
+        self.message("Refreshed " + p)
+
+    def ask(self, title, text, default=""):
+        value, ok = QInputDialog.getText(self, title, text, text=default)
+        return value.strip() if ok else ""
+
+    def confirm(self, message):
+        return QMessageBox.question(self, "Folio", message) == QMessageBox.StandardButton.Yes
+
+    def new_workspace(self):
+        name = self.ask("New workspace", "Name")
+        if name:
+            self.state["Workspaces"].append(workspace(name, self.t["Path"]))
+            self.state["ActiveWorkspace"] = len(self.state["Workspaces"])-1
+            self.filter_group = None
+            self.changed()
+
+    def switch_workspace(self, i):
+        if not self.updating and i >= 0 and i != self.state["ActiveWorkspace"]:
+            self.state["ActiveWorkspace"] = i
+            self.filter_group = None
+            self.changed()
+
+    def rename_workspace(self):
+        name = self.ask("Rename workspace", "Name", self.w["Name"])
+        if name:
+            self.w["Name"] = name
+            self.changed()
+
+    def remove_workspace(self):
+        if len(self.state["Workspaces"]) > 1 and self.confirm("Remove this workspace? No files are deleted."):
+            self.state["Workspaces"].pop(self.state["ActiveWorkspace"])
+            self.state["ActiveWorkspace"] = 0
+            self.filter_group = None
+            self.changed()
+
+    def new_tab(self):
+        t = tab(self.t["Path"], self.filter_group)
+        self.w["Tabs"].append(t)
+        self.w["ActiveTab"] = t["Id"]
+        self.changed()
+
+    def switch_tab(self, i):
+        if not self.updating and i >= 0:
+            self.w["ActiveTab"] = self.tabs.tabData(i)
+            self.changed()
+
+    def close_tab(self, i):
+        if i < 0 or len(self.w["Tabs"]) <= 1:
+            return
+        tid = self.tabs.tabData(i)
+        self.w["Tabs"] = [t for t in self.w["Tabs"] if t["Id"] != tid]
+        if self.w["ActiveTab"] == tid:
+            self.w["ActiveTab"] = self.w["Tabs"][-1]["Id"]
+        self.changed()
+
+    def cycle(self, delta):
+        if self.tabs.count():
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + delta) % self.tabs.count())
+
+    def tab_moved(self, old, new):
+        if self.updating:
+            return
+        visible = [self.tabs.tabData(i) for i in range(self.tabs.count())]
+        items = {t["Id"]: t for t in self.w["Tabs"]}
+        it = iter(visible)
+        self.w["Tabs"] = [items[next(it)] if t["Id"] in visible else t for t in self.w["Tabs"]]
+        self.save()
+
+    def tab_menu(self, point):
+        i = self.tabs.tabAt(point)
+        if i < 0:
+            return
+        self.tabs.setCurrentIndex(i)
+        m = QMenu(self)
+        m.addAction("Assign to group…", self.assign_group)
+        m.addAction("Close tab", lambda: self.close_tab(self.tabs.currentIndex()))
+        m.exec(self.tabs.mapToGlobal(point))
+
+    def new_group(self):
+        name = self.ask("New group", "Group name")
+        if name:
+            g = {"Id": uid(), "Name": name, "Color": COLORS[len(self.w["Groups"]) % len(COLORS)]}
+            self.w["Groups"].append(g)
+            self.t["GroupId"] = g["Id"]
+            self.filter_group = g["Id"]
+            self.changed()
+
+    def assign_group(self):
+        gs = self.w["Groups"]
+        options = ["No group"] + [f"{i+1}. {g['Name']}" for i,g in enumerate(gs)]
+        choice, ok = QInputDialog.getItem(self, "Group tab", "Group", options, 0, False)
+        if ok:
+            i = options.index(choice)
+            self.t["GroupId"] = gs[i-1]["Id"] if i else None
+            self.filter_group = None
+            self.changed()
+
+    def switch_group(self, i):
+        if self.updating or i < 0:
+            return
+        gid = self.groups.itemData(i)
+        if gid is not None:
+            matching = [t for t in self.w["Tabs"] if t["GroupId"] == gid]
+            if not matching:
+                self.message("This group has no tabs")
+                self.groups.setCurrentIndex(0)
+                return
+            if self.t not in matching:
+                self.w["ActiveTab"] = matching[0]["Id"]
+        self.filter_group = gid
+        self.changed()
+
+    def manage_group(self):
+        gid = self.groups.currentData()
+        g = next((g for g in self.w["Groups"] if g["Id"] == gid), None)
+        if not g:
+            self.message("Select a group first")
+            return
+        action, ok = QInputDialog.getItem(self, "Group", g["Name"], ["Rename", "Change color", "Remove group"], 0, False)
+        if not ok:
+            return
+        if action == "Rename":
+            name = self.ask("Rename group", "Name", g["Name"])
+            if not name:
+                return
+            g["Name"] = name
+        elif action == "Change color":
+            color, ok = QInputDialog.getItem(self, "Color", "Choose color", list(COLORS), COLORS.index(g["Color"]), False)
+            if not ok:
+                return
+            g["Color"] = color
+        elif self.confirm("Remove group? Tabs remain."):
+            self.w["Groups"].remove(g)
+            for t in self.w["Tabs"]:
+                if t["GroupId"] == gid:
+                    t["GroupId"] = None
+            self.filter_group = None
+        self.changed()
+
+    def add_location(self, key):
+        name = self.ask("New location", "Name", Path(self.t["Path"]).name or self.t["Path"])
+        if name:
+            p = self.ask("New location", "Folder path", self.t["Path"])
+            if p:
+                self.state[key].append({"Name": name, "Path": p})
+                self.changed()
+
+    def edit_location(self, key):
+        i = self.locations[key].currentRow()
+        if i < 0:
+            return
+        l = self.state[key][i]
+        name = self.ask("Edit location", "Name", l["Name"])
+        if name:
+            p = self.ask("Edit location", "Path", l["Path"])
+            if p:
+                l.update(Name=name, Path=p)
+                self.changed()
+
+    def remove_location(self, key):
+        i = self.locations[key].currentRow()
+        if i >= 0:
+            self.state[key].pop(i)
+            self.changed()
+
+    def open_location(self, key):
+        i = self.locations[key].currentRow()
+        if i >= 0:
+            self.navigate(self.state[key][i]["Path"])
+
+    def selected(self):
+        return [self.model.filePath(i) for i in self.files.selectionModel().selectedRows(0) if i.isValid()]
+
+    def open_index(self, i):
+        if i.isValid():
+            p = self.model.filePath(i)
+            if os.path.isdir(p):
+                self.navigate(p)
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+
+    def open_selected(self):
+        self.open_index(self.files.currentIndex())
+
+    def select_file(self, *_):
+        ps = self.selected()
+        self.preview.clear()
+        self.preview_title.setText("Select a file" if not ps else Path(ps[0]).name)
+        if len(ps) != 1:
+            return
+        p = Path(ps[0])
+        if p.suffix.lower() not in (".md", ".markdown", ".txt", ".log", ".json", ".py", ".yaml", ".yml", ".csv") or not p.is_file():
+            return
+        try:
+            with p.open("rb") as f:
+                data = f.read(100001)
+            content = data[:100000].decode("utf-8-sig", errors="replace")
+            if len(data) > 100000:
+                content += "\n\n[Preview truncated]"
+            if p.suffix.lower() in (".md", ".markdown"):
+                self.preview.setMarkdown(content)
+            else:
+                self.preview.setPlainText(content)
+        except OSError as exc:
+            self.message(exc)
+
+    def safe_name(self, name):
+        if not name or name in (".", "..") or any(c in name for c in '/\\:*?"<>|'):
+            raise ValueError("Invalid file name")
+        return name
+
+    def new_folder(self):
+        n = self.ask("New folder", "Name")
+        if n:
+            try:
+                (Path(self.t["Path"]) / self.safe_name(n)).mkdir()
+            except Exception as exc:
+                self.message(exc)
+
+    def rename_file(self):
+        ps = self.selected()
+        if len(ps) != 1:
+            return
+        p = Path(ps[0])
+        n = self.ask("Rename", "Name", p.name)
+        if n and n != p.name:
+            try:
+                dst = p.with_name(self.safe_name(n))
+                if dst.exists():
+                    raise FileExistsError(str(dst))
+                p.rename(dst)
+            except Exception as exc:
+                self.message(exc)
+
+    def copy(self):
+        ps = self.selected()
+        if not ps:
+            return
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(p) for p in ps])
+        QApplication.clipboard().setMimeData(mime)
+        self.cut_paths = set()
+        self.message(f"Copied {len(ps)} items")
+
+    def cut(self):
+        self.copy()
+        self.cut_paths = set(self.selected())
+        self.message(f"Cut {len(self.cut_paths)} items")
+
+    def run_job(self, action, message):
+        if self.busy:
+            self.message("Another file operation is in progress")
+            return
+        self.busy = True
+        self.message(message)
+        self.worker = Worker(action)
+        self.worker.signals.done.connect(self.job_done)
+        QThreadPool.globalInstance().start(self.worker)
+
+    def job_done(self, error):
+        self.busy = False
+        self.worker = None
+        self.message(error or "File operation completed")
+
+    def paste(self):
+        mime = QApplication.clipboard().mimeData()
+        if mime is None or not mime.hasUrls():
+            return
+        sources = [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+        target = Path(self.t["Path"])
+        moving = set(self.cut_paths)
+        def job():
+            plans = [(src, target / src.name) for src in sources]
+            for src, dst in plans:
+                if dst.exists() or dst.is_symlink():
+                    raise FileExistsError(f"Destination exists: {dst}")
+                if src.is_dir() and src.resolve() in dst.resolve().parents:
+                    raise ValueError("Cannot copy a folder into itself")
+            for src, dst in plans:
+                if str(src) in moving:
+                    shutil.move(str(src), str(dst))
+                elif src.is_symlink():
+                    dst.symlink_to(os.readlink(src), target_is_directory=src.is_dir())
+                elif src.is_dir():
+                    shutil.copytree(src, dst, symlinks=True)
+                else:
+                    shutil.copy2(src, dst)
+        if self.busy:
+            self.message("Another file operation is in progress")
+            return
+        self.cut_paths.clear()
+        self.run_job(job, f"Processing {len(sources)} items…")
+
+    def recycle(self):
+        ps = self.selected()
+        if ps and self.confirm(f"Move {len(ps)} items to the Recycle Bin?"):
+            from send2trash import send2trash
+            self.run_job(lambda: send2trash(ps), "Moving to Recycle Bin…")
+
+    def scope(self):
+        choices = ["all", "workspace", "groups", "bookmarks", "quick"]
+        value, ok = QInputDialog.getItem(self, "Folio JSON", "Scope", choices, 0, False)
+        return value if ok else None
+
+    def do_export(self):
+        scope = self.scope()
+        if scope:
+            path, _ = QFileDialog.getSaveFileName(self, "Export", f"folio-{scope}.json", "JSON (*.json)")
+            if path:
+                try:
+                    atomic_write(path, export_scope(self.state, scope))
+                    self.message("Exported " + scope)
+                except Exception as exc:
+                    self.message(exc)
+
+    def do_import(self):
+        scope = self.scope()
+        if scope:
+            path, _ = QFileDialog.getOpenFileName(self, "Import", "", "JSON (*.json)")
+            if path:
+                try:
+                    candidate = import_scope(self.state, scope, read(path))
+                    if scope == "all" and not self.confirm("Replace current workspace state with the import?"):
+                        return
+                    self.state = candidate
+                    self.filter_group = None
+                    self.changed()
+                except Exception as exc:
+                    self.message(f"Invalid import: {exc}")
+
+    def help(self):
+        QMessageBox.information(self, "Keyboard shortcuts", "\n".join(f"{key:22} {name}" for key,name,_ in self.shortcuts))
+
+    def closeEvent(self, event):
+        if self.busy:
+            self.message("Please wait for the file operation to finish")
+            event.ignore()
+            return
+        self.save()
+        super().closeEvent(event)
+
+
+def main():
+    if "--software-rendering" in sys.argv:
+        os.environ.setdefault("QT_OPENGL", "software")
+    app = QApplication(sys.argv)
+    app.setApplicationName("Folio")
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLE)
+    smoke = "--smoke-test" in sys.argv
+    if smoke:
+        from tempfile import TemporaryDirectory
+        from PySide6.QtCore import QTimer
+        temp = TemporaryDirectory()
+        path = Path(temp.name) / "session.json"
+    else:
+        path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(path.with_suffix(".lock")))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        QMessageBox.warning(None, "Folio", "Folio is already running, or its session is locked.")
+        return 1
+    window = Window(path)
+    window.show()
+    if smoke:
+        QTimer.singleShot(400, window.close)
+    try:
+        return app.exec()
+    finally:
+        lock.unlock()
+        if smoke:
+            temp.cleanup()
