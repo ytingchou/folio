@@ -23,7 +23,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.3.0 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.3.1 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -52,7 +52,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name Folio run_f
 .\dist\Folio\Folio.exe
 ```
 
-The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.3.0`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
+The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.3.1`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
 
 ## Shortcuts
 
@@ -89,7 +89,7 @@ PySide6 Essentials and its Qt libraries are provided under their upstream licens
 ## Performance and appearance (0.3)
 
 - Light/dark themes, compact sidebar, collapsible color chips, and toggleable preview.
-- Reuse unchanged tab/sidebar widgets and the active model; debounce filtering and preview requests.
+- Reuse unchanged tab/sidebar widgets and cached directory indexes without restarting root population on tab switches; debounce filtering and preview requests.
 - Markdown previews read at most 100 KB on a background worker; stale results are discarded.
 - Avoid costly custom directory icons. Qt Widgets raster rendering does not require a dedicated GPU.
 - Identical session snapshots are not rewritten, but each real state change is still persisted atomically.

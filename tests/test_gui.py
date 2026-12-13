@@ -66,7 +66,10 @@ class GuiTests(unittest.TestCase):
             while "Hello" not in w.preview.toPlainText() and time.monotonic() < until:
                 self.app.processEvents(); time.sleep(.02)
             self.assertIn("Hello", w.preview.toPlainText())
+            root_before = w.model.rootPath()
             w.navigate(str(p / "sub"))
+            # Navigating valid, cached indexes does not reset the filesystem root.
+            self.assertEqual(w.model.rootPath(), root_before)
             w.back()
             self.assertEqual(w.t["Path"], d)
             w.forward()

@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import statistics
+import math
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -95,7 +96,7 @@ def run(output, started):
             "fixture_setup_excluded_ms": round(fixture_ms,2), "idle_after_listing": idle,
             "after_30_tab_switches": memory(),
             "tab_switch_median_ms": round(statistics.median(times),2),
-            "tab_switch_p95_ms": round(sorted(times)[int(len(times)*.95)-1],2),
+            "tab_switch_p95_ms": round(sorted(times)[math.ceil(len(times)*.95)-1],2),
             "notes": "Synthetic local directory. Window-shown timing begins at Python entrypoint, excludes fixture creation and does not include OS loader time. Tab switches include session persistence; no physical GPU claims."
         }
         Path(output).write_text(json.dumps(result,indent=2),encoding="utf-8")

@@ -76,6 +76,7 @@ class Window(QMainWindow):
         self._sidebar_cache = {}
         self._tab_signature = None
         self._shown_path = None
+        self._model_started = False
         self._saved_state = None
         self._preview_generation = 0
         self.preview_pool = QThreadPool(self)
@@ -375,6 +376,7 @@ class Window(QMainWindow):
                             if btn:
                                 self.tabs.setTabButton(i, side, None)
                                 btn.hide()
+                                btn.deleteLater()
                     else:
                         # Replace platform-dependent close artwork with compact text control.
                         for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
@@ -382,6 +384,7 @@ class Window(QMainWindow):
                             if old:
                                 self.tabs.setTabButton(i, side, None)
                                 old.hide()
+                                old.deleteLater()
                         btn = QToolButton()
                         btn.setText("×")
                         btn.setObjectName("tabClose")
@@ -407,9 +410,17 @@ class Window(QMainWindow):
         self._shown_path = p
         self.search_timer.stop()
         self.search.clear()
-        self.model.setNameFilters([])
-        idx = self.model.setRootPath(p)
+        if self.model.nameFilters():
+            self.model.setNameFilters([])
+        # Keep the filesystem model's cached directory tree across tabs.
+        # setRootPath on every switch restarts population/watching on some platforms.
+        idx = self.model.index(p) if self._model_started else self.model.setRootPath(p)
+        if not idx.isValid():
+            idx = self.model.setRootPath(p)
+        self._model_started = True
         self.files.setRootIndex(idx)
+        if idx.isValid() and self.model.canFetchMore(idx):
+            self.model.fetchMore(idx)
         self.files.setEnabled(bool(idx.isValid()))
         self._preview_generation += 1
         self.preview_timer.stop()
