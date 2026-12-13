@@ -4,6 +4,22 @@
 
 Folio 0.3 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
+## Screenshots
+
+### Workspace, tab groups & Markdown preview
+
+![Folio workspace in light mode, with colored tab groups, bookmarks and Markdown preview](docs/screenshots/workspace-light.webp)
+
+### Dark mode
+
+![Folio workspace in dark mode](docs/screenshots/workspace-dark.webp)
+
+### Desktop Inbox & Organized Library
+
+![Folio organizer displaying file categories, protected credentials and review-before-move controls](docs/screenshots/desktop-organizer.webp)
+
+*Actual Folio v0.4.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
+
 ## Features
 
 - Workspaces, independent tabs and active-tab recovery
