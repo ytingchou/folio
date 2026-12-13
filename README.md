@@ -2,7 +2,7 @@
 
 **Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-Folio 0.3 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
+Folio 0.5 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
 **New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes).
 
@@ -16,14 +16,19 @@ Folio 0.3 builds on the migration of the desktop interface from C# / WPF to **Py
 
 ![Folio workspace in dark mode](docs/screenshots/workspace-dark.webp)
 
+### Living Documents — recurring meetings and version history
+
+![Living Documents with meeting occurrences, version history, review status and notes](docs/screenshots/living-documents.webp)
+
 ### Desktop Inbox & Organized Library
 
 ![Folio organizer displaying file categories, protected credentials and review-before-move controls](docs/screenshots/desktop-organizer.webp)
 
-*Actual Folio v0.4.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
+*Actual Folio v0.4.0 / v0.5.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
 
 ## Features
 
+- Living Documents: versioned revisions, recurring meeting series, filename templates and review history
 - Workspaces, independent tabs and active-tab recovery
 - Named, colored collapsible group chips with group/tab drag-and-drop and persisted order
 - Bookmarks and Quick Locations with editing
@@ -41,7 +46,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.4.0 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.5.0 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -159,6 +164,7 @@ The tag stores the app directory under `binaries/win-x64`; the separate Release 
 | Delete / Enter | Recycle / open selected (file view focused) |
 | Ctrl+Shift+W / Ctrl+Shift+G | New workspace / group |
 | Ctrl+P | Toggle preview |
+| Ctrl+Shift+D | Living Documents |
 | F1 | All shortcuts |
 
 ## Data and recovery
@@ -224,3 +230,39 @@ Pin categories creates these base directories and adds them to Quick Locations. 
 **Credentials:** filename-based protection covers suspected password, credential, token and key files and manually protected paths/descendants. This is a heuristic, not a secure vault or guaranteed detection; arbitrary text filenames may contain secrets. The organizer excludes ambiguous text files from bulk selection and suppresses normal preview for recognized protection. Move plaintext credentials into a company-approved password manager using your organization's approved process, never into an unencrypted archive. No credentials or contents are sent anywhere. Local settings and move history contain filenames and paths; they are separate from workspace JSON export. A verified move computes a local file hash only for explicitly selected files. Destination permissions are inherited; use an authorized, appropriately secured directory. This tool is not a credential manager or a full backup system.
 
 The D-drive choice, all file selections and actual moves occur on the user's machine; nothing is reorganized remotely.
+
+## Living Documents (0.5)
+
+Open **Living Docs** (Ctrl+Shift+D), or right-click a file and choose **Create next version** / **Create next occurrence**. Register an existing source file in a document family, or register existing historical versions in that family. Files are not renamed or moved by registration.
+
+### Scenario A — repeated presentation reviews
+
+1. Register `Architecture_20261211_v1.3.pptx` as a **Version only** family. Folio suggests the name, date and version from its filename; verify them.
+2. Choose a naming template such as `{name}_{date}_{version}`.
+3. Select **Next version**, choose Minor, Major or Patch and the naming date, optionally enter review notes, and preview the exact destination.
+4. Create the copy. For example, the next minor revision on December 13 becomes `Architecture_20261213_v1.4.pptx`. The original is retained. Optionally open the new copy in PowerPoint.
+5. Use **Review status / notes** to mark Draft, Ready for Review, Under Review, Revision, or Approved, with a timestamped event history.
+
+### Scenario B — weekly meetings (with revisions per meeting)
+
+1. Register last week's document, e.g. `Weekly_20261207_v1.2.pptx`, as a **Weekly** family. Confirm the occurrence date and version.
+2. Choose **Next occurrence**. Folio proposes December 14 and copies the highest ready version from the latest occurrence to `Weekly_20261214_v1.0.pptx`.
+3. Use **Next version** on the new occurrence to produce `Weekly_20261214_v1.1.pptx`, keeping the same meeting date.
+4. Expand/collapse each meeting occurrence in the family tree. Each has independent versions and review status. Use Daily, Weekly, Biweekly, Monthly or Custom days; override the proposed date for holidays or rescheduled meetings.
+
+A due/overdue date appears in the family panel; documents are never created automatically. There are no background operating-system reminders in this release.
+
+### Naming templates
+
+| Template | Example |
+|---|---|
+| `{name}_{date}_{version}` | Weekly_20261214_v1.0.pptx |
+| `{name}_{date_iso}_{version}` | Weekly_2026-12-14_v1.0.pptx |
+| `{name}_{week_year}_W{week}_{version}` | Weekly_2026_W51_v1.0.pptx |
+| `{name}_{date}` | Weekly_20261214.pptx |
+| `{name}_{version}_{status}` | Proposal_v1.4_Draft.pptx |
+
+Additional tokens: `{year}`, `{time}`. The extension is preserved automatically. Include enough tokens to keep different occurrences and revisions distinct; Folio refuses a collision.
+
+All metadata reside locally in `living-documents.sqlite3` next to the session file. Copies are created without overwriting, verified by SHA-256 and recorded as ready only after validation. An interrupted/failed copy is marked incomplete; manually inspect the destination before forgetting the metadata record. Use **Relink moved file** if an existing version was moved. No content is uploaded. This is a file-copy and review-history tool, not a PowerPoint editor or automatic document comparison service. Do not register credentials or put them in review notes. Existing JSON workspace exports do not include the separate document-family database.
+

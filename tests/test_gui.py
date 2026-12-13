@@ -15,6 +15,28 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_living_documents_dialog(self):
+        from folio.living_ui import LivingDocuments, CopyDialog, FamilyConfig
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            source=p/"Weekly_20261207_v1.2.pptx";source.write_bytes(b"demo pptx")
+            w=Window(p/"session.json");w.show()
+            dialog=LivingDocuments(w,str(source));dialog.show()
+            config=FamilyConfig(dialog,str(source))
+            self.assertEqual(config.name.text(),"Weekly")
+            config.reject()
+            fid,did=dialog.store.create_family(source,"Weekly","{name}_{date}_{version}","Weekly",7,"2026-12-07","v1.2")
+            dialog.reload(fid,did)
+            self.assertEqual(dialog.selected_id(),did)
+            copy=CopyDialog(dialog,dialog.store,dialog.selected_doc(),"occurrence")
+            self.assertEqual(Path(copy.plan["destination"]).name,"Weekly_20261214_v1.0.pptx")
+            doc=dialog.store.copy(copy.plan)
+            copy.reject()
+            dialog.reload(fid,doc["id"])
+            self.assertEqual(dialog.tree.topLevelItemCount(),2)
+            self.assertEqual(dialog.selected_id(),doc["id"])
+            dialog.reject();w.close()
+
     def test_organizer_dialog(self):
         from folio.organizer_ui import Organizer
         with tempfile.TemporaryDirectory() as d:

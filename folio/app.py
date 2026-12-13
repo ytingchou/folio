@@ -135,6 +135,7 @@ class Window(QMainWindow):
         tl.addWidget(QLabel("FOLIO", objectName="brand"))
         tl.addWidget(QLabel("Your files. Your focus.", objectName="muted"))
         tl.addStretch()
+        self.button("Living Docs", self.open_living, tl, "Document families · Ctrl+Shift+D")
         self.button("Organize", self.open_organizer, tl, "Desktop Inbox · Ctrl+Shift+O")
         self.button("Import", self.do_import, tl)
         self.button("Export", self.do_export, tl)
@@ -242,6 +243,8 @@ class Window(QMainWindow):
         self.files.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.files.selectionModel().selectionChanged.connect(self.select_file)
         self.files.doubleClicked.connect(lambda i: self.open_index(i))
+        self.files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.files.customContextMenuRequested.connect(self.file_menu)
         self.files.setColumnWidth(0, 320)
         self.files.setColumnWidth(1, 100)
         self.files.setColumnWidth(2, 125)
@@ -275,7 +278,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -704,6 +707,32 @@ class Window(QMainWindow):
         self.preview_panel.setVisible(not hidden)
         self.save()
         self.select_file()
+
+    def file_menu(self, point):
+        idx=self.files.indexAt(point)
+        if idx.isValid() and not self.files.selectionModel().isSelected(idx):
+            self.files.setCurrentIndex(idx)
+        menu=QMenu(self)
+        menu.addAction("Open", self.open_selected)
+        menu.addAction("Living Documents…", self.open_living)
+        menu.addAction("Create next version…", lambda: self.open_living("version"))
+        menu.addAction("Create next occurrence…", lambda: self.open_living("occurrence"))
+        menu.exec(self.files.viewport().mapToGlobal(point))
+
+    def open_living(self, action=None):
+        from .living_ui import LivingDocuments
+        ps=self.selected()
+        source=ps[0] if len(ps)==1 and Path(ps[0]).is_file() else None
+        try:
+            dialog=LivingDocuments(self,source)
+            if action in ("version","occurrence"):
+                def begin():
+                    if source and not dialog.store.for_path(source):
+                        if not dialog.new_family():return
+                    dialog.copy_dialog(action)
+                QTimer.singleShot(0,begin)
+            dialog.exec()
+        except Exception as exc:self.message(str(exc))
 
     def open_organizer(self):
         from .organizer_ui import Organizer
