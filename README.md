@@ -2,11 +2,17 @@
 
 **Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-Folio 0.5 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
+Folio 0.6 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
 **New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes).
 
 ## Screenshots
+
+### Context Center — Lens, File Intent and Focus
+
+![Folio Context Center with virtual references, lifecycle, next actions and Future Me notes](docs/screenshots/context-lens.webp)
+
+Additional actual screens: [Workspace Timeline](docs/screenshots/context-timeline.webp) · [Inbox Radar and File Families](docs/screenshots/context-radar.webp) · [Relationship graph](docs/screenshots/context-relationships.webp).
 
 ### Workspace, tab groups & Markdown preview
 
@@ -24,10 +30,12 @@ Folio 0.5 builds on the migration of the desktop interface from C# / WPF to **Py
 
 ![Folio organizer displaying file categories, protected credentials and review-before-move controls](docs/screenshots/desktop-organizer.webp)
 
-*Actual Folio v0.4.0 / v0.5.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
+*Actual Folio v0.4.0 / v0.5.0 / v0.6.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
 
 ## Features
 
+- Context Center: workspace lenses, intent and lifecycle, focus, timeline, radar, file families, relationships and Future Me
+- Unified metadata backup and restore for all modules
 - Open PowerShell in the active or selected folder (Windows)
 - Living Documents: versioned revisions, recurring meeting series, filename templates and review history
 - Workspaces, independent tabs and active-tab recovery
@@ -47,7 +55,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.5.1 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.6.0 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -167,6 +175,8 @@ The tag stores the app directory under `binaries/win-x64`; the separate Release 
 | Ctrl+Shift+W / Ctrl+Shift+G | New workspace / group |
 | Ctrl+P | Toggle preview |
 | Ctrl+Shift+P | Open PowerShell in the active folder |
+| Ctrl+Shift+C | Context Center |
+| Ctrl+Shift+S | Capture workspace and selected references |
 | Ctrl+Shift+D | Living Documents |
 | F1 | All shortcuts |
 
@@ -267,7 +277,7 @@ A due/overdue date appears in the family panel; documents are never created auto
 
 Additional tokens: `{year}`, `{time}`. The extension is preserved automatically. Include enough tokens to keep different occurrences and revisions distinct; Folio refuses a collision.
 
-All metadata reside locally in `living-documents.sqlite3` next to the session file. Copies are created without overwriting, verified by SHA-256 and recorded as ready only after validation. An interrupted/failed copy is marked incomplete; manually inspect the destination before forgetting the metadata record. Use **Relink moved file** if an existing version was moved. No content is uploaded. This is a file-copy and review-history tool, not a PowerPoint editor or automatic document comparison service. Do not register credentials or put them in review notes. Existing JSON workspace exports do not include the separate document-family database.
+All metadata reside locally in `living-documents.sqlite3` next to the session file. Copies are created without overwriting, verified by SHA-256 and recorded as ready only after validation. An interrupted/failed copy is marked incomplete; manually inspect the destination before forgetting the metadata record. Use **Relink moved file** if an existing version was moved. No content is uploaded. This is a file-copy and review-history tool, not a PowerPoint editor or automatic document comparison service. Do not register credentials or put them in review notes. Version 0.6 unified Complete backup includes the separate document-family metadata.
 
 
 ## PowerShell Here (0.5.1)
@@ -275,3 +285,35 @@ All metadata reside locally in `living-documents.sqlite3` next to the session fi
 On Windows, click **PowerShell** next to the address bar or press **Ctrl+Shift+P** to launch a new PowerShell console with the active tab's directory as its working directory. Right-click a folder and choose **Open PowerShell here** to open that folder; a file uses its parent folder. Empty space uses the current tab.
 
 Folio prefers an installed PowerShell 7 (`pwsh.exe`), falling back to Windows PowerShell (`powershell.exe`). No administrator elevation or shell command interpolation is used; paths are passed directly as the child process working directory. Existing PowerShell profiles are loaded normally and can override that directory. If PowerShell or the folder is unavailable, Folio shows an error instead of opening an unrelated location. The feature is Windows-only; no background shell is started.
+
+## Context Center (0.6)
+
+Open **Context** or press **Ctrl+Shift+C**. The center is a local, virtual view of work references; normal folder browsing remains unchanged.
+
+| Feature | How to use |
+|---|---|
+| Context Lens | Choose a workspace, add files/folders or use the file-manager right-click action. Add the same record to other workspaces without duplicating the file. |
+| File Intent | Select a reference → File intent / Future Me. Record why it matters, next action, tags and review date. |
+| File Lifecycle | Choose Inbox, Active, Waiting, Reference or Archived; filter without moving files. |
+| Focus Mode | Select relevant rows → Focus selected. Only the selected references display within the lens; End focus restores the full collection. Saved per workspace. |
+| Workspace Time Machine | Timeline saves changed workspace context on workspace changes and normal close. Capture milestones, compare one snapshot with current or select two snapshots, then restore as new or replace active after confirmation. |
+| Context Capture | Ctrl+Shift+S saves the current workspace and selected main-view references as a named snapshot. Export capture as a portable workspace bundle. |
+| Smart Inbox Radar | Browse Desktop or another folder and scan local filename/age metadata; see old items, review items and protected files. No background disk indexing. |
+| File Family | Expand similar-name candidates in Radar; choose files and explicitly compare local SHA-256 hashes for exact duplicates. No automatic deletion or version authority. |
+| File Relationships | Link two explicit references using a relation label. Select a relationship to see its local graph. |
+| Future Me | Save a message and optional review date. Preview shows the note; the main file manager shows it once per run before opening the file. Filter due/overdue notes in Lens. |
+
+Snapshots restore tabs, groups, reference membership and focus, not historical file bytes or old note text. Up to 60 snapshots / 2 MiB snapshot data are retained; removed workspace snapshots can be shown in the all-workspace timeline. File references remain in their physical locations; use Relink if an existing document moves. Focus is a virtual lens, not a global Windows filter. No AI service, full-disk index, autonomous file changes, or system notification service is needed. Protected paths and credentials remain excluded from context registration and file hashing.
+
+## Unified Import / Export (0.6)
+
+The top-level **Export** and **Import** controls share one scope selector:
+
+- **Complete backup (all modules):** session, workspaces, groups, bookmarks, Quick Locations, theme, Context Center records and snapshots, Living Documents (including review events), Organizer settings and move history.
+- **Current workspace:** workspace configuration plus its current references, focus and relationships between included files. Imported as a new workspace; existing path metadata is reused.
+- **Context Center metadata** / **Living Documents metadata** / **Organizer settings & history:** separate module restore scopes, with a versioned JSON envelope. Context workspace mappings use stable IDs or unique matching names where possible.
+- **Workspace session (legacy JSON)**, **Tab groups**, **Bookmarks**, **Quick Locations:** original JSON formats remain readable. Legacy partial exports do not include unrelated module metadata.
+
+Choose the corresponding scope on import. New-format restoration validates and stages data first, saves a `pre-import-*.json` complete recovery bundle next to the session, and rolls back applied metadata replacements on ordinary errors. A complete backup replaces settings in the selected scope; it does not move or delete real files. The imported Organizer move history is preserved as a read-only archive (no Undo on imported records), and existing local move history stays intact. Use a trusted backup, because metadata may contain paths and private notes. Backups are local, unencrypted JSON, limited to 16 MiB; they are not file-content backups and cannot restore deleted files. Cross-machine paths may need relinking. A sudden power loss during multi-file restore may require the pre-import recovery bundle.
+
+

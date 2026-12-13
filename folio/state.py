@@ -22,7 +22,7 @@ def tab(path=HOME, group=None):
 
 def workspace(name, path=HOME):
     t = tab(path)
-    return {"Name": name, "Tabs": [t], "Groups": [], "ActiveTab": t["Id"]}
+    return {"Id": uid(), "Name": name, "Tabs": [t], "Groups": [], "ActiveTab": t["Id"]}
 
 
 def fresh():
@@ -47,48 +47,61 @@ def _name(v):
     return v
 
 
+def validate_workspace(w):
+    _name(w["Name"])
+    ts, gs = w["Tabs"], w["Groups"]
+    if not isinstance(ts, list) or len(ts) > 2000 or not isinstance(gs, list) or len(gs) > 2000:
+        raise ValueError("Invalid tabs or groups")
+    ids = set()
+    for g in gs:
+        gid = _name(g["Id"])
+        if gid in ids:
+            raise ValueError("Duplicate group ID")
+        ids.add(gid)
+        _name(g["Name"])
+        if g.get("Color") not in COLORS:
+            g["Color"] = COLORS[(len(ids)-1) % len(COLORS)]
+    for g in gs:
+        g["Collapsed"] = bool(g.get("Collapsed", False))
+    if not ts:
+        ts.append(tab())
+    tabids = set()
+    for t in ts:
+        tid = _name(t["Id"])
+        if tid in tabids:
+            raise ValueError("Duplicate tab ID")
+        tabids.add(tid)
+        _name(t["Path"])
+        for key in ("Back", "Forward"):
+            seq = t.get(key, [])
+            if not isinstance(seq, list):
+                raise ValueError("Invalid history")
+            t[key] = [_name(p) for p in seq[-100:]]
+        if t.get("GroupId") not in ids:
+            t["GroupId"] = None
+    from .tabs import units
+    units(w)
+    if w.get("ActiveTab") not in tabids:
+        w["ActiveTab"] = ts[0]["Id"]
+    if not isinstance(w.get("Id"),str) or not w["Id"]:
+        w["Id"]=uid()
+    return w
+
+
 def validate(s):
     if not isinstance(s, dict) or s.get("Version") != 1:
         raise ValueError("Unsupported session version")
     ws = s.get("Workspaces")
     if not isinstance(ws, list) or not 1 <= len(ws) <= 200:
         raise ValueError("Invalid workspaces")
+    seen_workspaces=set()
     for w in ws:
-        _name(w["Name"])
-        ts, gs = w["Tabs"], w["Groups"]
-        if not isinstance(ts, list) or len(ts) > 2000 or not isinstance(gs, list) or len(gs) > 2000:
-            raise ValueError("Invalid tabs or groups")
-        ids = set()
-        for g in gs:
-            gid = _name(g["Id"])
-            if gid in ids:
-                raise ValueError("Duplicate group ID")
-            ids.add(gid)
-            _name(g["Name"])
-            if g.get("Color") not in COLORS:
-                g["Color"] = COLORS[(len(ids)-1) % len(COLORS)]
-        for g in gs:
-            g["Collapsed"] = bool(g.get("Collapsed", False))
-        if not ts:
-            ts.append(tab())
-        tabids = set()
-        for t in ts:
-            tid = _name(t["Id"])
-            if tid in tabids:
-                raise ValueError("Duplicate tab ID")
-            tabids.add(tid)
-            _name(t["Path"])
-            for key in ("Back", "Forward"):
-                seq = t.get(key, [])
-                if not isinstance(seq, list):
-                    raise ValueError("Invalid history")
-                t[key] = [_name(p) for p in seq[-100:]]
-            if t.get("GroupId") not in ids:
-                t["GroupId"] = None
-        from .tabs import units
-        units(w)
-        if w.get("ActiveTab") not in tabids:
-            w["ActiveTab"] = ts[0]["Id"]
+        validate_workspace(w)
+        if w["Id"] in seen_workspaces:w["Id"]=uid()
+        seen_workspaces.add(w["Id"])
+    from .context import empty, validate_context
+    if "Context" not in s:s["Context"]=empty()
+    validate_context(s["Context"])
     for k in ("Bookmarks", "Quick"):
         values = s.get(k)
         if not isinstance(values, list) or len(values) > 10000:

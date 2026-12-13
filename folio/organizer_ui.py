@@ -344,6 +344,11 @@ class Organizer(QDialog):
         path=files[labels.index(pick)]
         try:batch=read(path)
         except Exception as exc:QMessageBox.warning(self,"History",str(exc));return
+        if batch.get("imported_archive"):
+            msg=QMessageBox(self);msg.setWindowTitle("Imported move history")
+            msg.setText("Read-only archive from an imported backup. Undo is disabled for imported records.")
+            msg.setDetailedText("\n".join(f'{r["status"]}: {r["destination"]} → {r["source"]}' for r in batch["records"]))
+            msg.exec();return
         msg=QMessageBox(self);msg.setWindowTitle("Undo batch")
         msg.setText(f"Undo batch {pick}? Only unchanged moved files with vacant original paths can be restored.")
         msg.setDetailedText("\n".join(f'{r["status"]}: {r["destination"]} → {r["source"]} {r.get("error","")}' for r in batch["records"]))

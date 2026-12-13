@@ -15,6 +15,30 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_context_center(self):
+        from folio.context_ui import ContextCenter
+        from folio import context
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);a=p/"Report_v1.txt";b=p/"Report_v2.txt";a.write_text("demo");b.write_text("demo")
+            w=Window(p/"session.json");w.show();w.navigate(d)
+            dialog=ContextCenter(w,[str(a),str(b)]);dialog.show()
+            dialog.add_initial()
+            self.assertEqual(dialog.lens.topLevelItemCount(),2)
+            item=dialog.lens.topLevelItem(0);dialog.lens.setCurrentItem(item)
+            dialog.focus();self.assertEqual(dialog.lens.topLevelItemCount(),1)
+            dialog.end_focus();self.assertEqual(dialog.lens.topLevelItemCount(),2)
+            ids=list(dialog.c["files"])
+            context.relation(dialog.c,ids[0],ids[1],"validates")
+            dialog.refresh_relations();dialog.relations.setCurrentItem(dialog.relations.topLevelItem(0))
+            self.assertGreater(len(dialog.scene.items()),0)
+            context.snapshot(dialog.c,dialog.w,"Milestone")
+            dialog.refresh_timeline();self.assertEqual(dialog.timeline.topLevelItemCount(),1)
+            dialog.source.setText(d);dialog.scan()
+            until=time.monotonic()+10
+            while dialog.waiting and time.monotonic()<until:self.app.processEvents();time.sleep(.02)
+            self.assertIn("report",dialog.radar_data["families"])
+            dialog.reject();w.close()
+
     def test_powershell_button_uses_active_folder(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QPushButton

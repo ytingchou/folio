@@ -79,6 +79,7 @@ class Window(QMainWindow):
         self._model_started = False
         self._saved_state = None
         self._preview_generation = 0
+        self._memo_shown = set()
         self.preview_pool = QThreadPool(self)
         self.preview_pool.setMaxThreadCount(1)
         self.preview_timer = QTimer(self)
@@ -135,6 +136,7 @@ class Window(QMainWindow):
         tl.addWidget(QLabel("FOLIO", objectName="brand"))
         tl.addWidget(QLabel("Your files. Your focus.", objectName="muted"))
         tl.addStretch()
+        self.button("Context", self.open_context, tl, "Context Center · Ctrl+Shift+C")
         self.button("Living Docs", self.open_living, tl, "Document families · Ctrl+Shift+D")
         self.button("Organize", self.open_organizer, tl, "Desktop Inbox · Ctrl+Shift+O")
         self.button("Import", self.do_import, tl)
@@ -262,6 +264,7 @@ class Window(QMainWindow):
         self.preview_title.setWordWrap(True)
         self.preview_title.setStyleSheet("font-size:16px; font-weight:600;")
         rl.addWidget(self.preview_title)
+        self.future_banner = QLabel();self.future_banner.setTextFormat(Qt.TextFormat.PlainText);self.future_banner.setWordWrap(True);self.future_banner.hide();rl.addWidget(self.future_banner)
         self.preview = Preview()
         self.preview.setOpenLinks(False)
         self.preview.setOpenExternalLinks(False)
@@ -279,7 +282,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Shift+C", "Context Center", self.open_context), ("Ctrl+Shift+S", "Capture workspace", self.capture_context), ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -431,6 +434,7 @@ class Window(QMainWindow):
         self.preview_timer.stop()
         self.preview.clear()
         self.preview_title.setText("Select a file")
+        self.future_banner.hide()
         self.message(p if self.files.isEnabled() else "Folder unavailable: " + p)
 
     def directory_loaded(self, path):
@@ -486,6 +490,7 @@ class Window(QMainWindow):
     def new_workspace(self):
         name = self.ask("New workspace", "Name")
         if name:
+            self.auto_snapshot("Before new workspace")
             self.state["Workspaces"].append(workspace(name, self.t["Path"]))
             self.state["ActiveWorkspace"] = len(self.state["Workspaces"])-1
             self.filter_group = None
@@ -493,6 +498,7 @@ class Window(QMainWindow):
 
     def switch_workspace(self, i):
         if not self.updating and i >= 0 and i != self.state["ActiveWorkspace"]:
+            self.auto_snapshot("Workspace switch")
             self.state["ActiveWorkspace"] = i
             self.filter_group = None
             self.changed()
@@ -505,6 +511,7 @@ class Window(QMainWindow):
 
     def remove_workspace(self):
         if len(self.state["Workspaces"]) > 1 and self.confirm("Remove this workspace? No files are deleted."):
+            self.auto_snapshot("Before workspace removal")
             self.state["Workspaces"].pop(self.state["ActiveWorkspace"])
             self.state["ActiveWorkspace"] = 0
             self.filter_group = None
@@ -689,6 +696,12 @@ class Window(QMainWindow):
             if os.path.isdir(p):
                 self.navigate(p)
             else:
+                from .context import record_for
+                from .organizer import protected_path,load_settings
+                fid,intent=record_for(self.state["Context"],p)
+                if fid and fid not in self._memo_shown and intent["memo"] and not protected_path(p,load_settings(self.path).get("protected",[])):
+                    self._memo_shown.add(fid)
+                    msg=QMessageBox(self);msg.setWindowTitle("Message to Future Me");msg.setTextFormat(Qt.TextFormat.PlainText);msg.setText(intent["memo"]);msg.exec()
                 QDesktopServices.openUrl(QUrl.fromLocalFile(p))
 
     def open_selected(self):
@@ -719,10 +732,37 @@ class Window(QMainWindow):
         clicked = Path(self.model.filePath(idx)) if idx.isValid() else Path(self.t["Path"])
         target = clicked.parent if idx.isValid() and not self.model.isDir(idx) else clicked
         menu.addAction("Open PowerShell here", lambda: self.open_powershell(str(target)))
+        menu.addAction("Add to Context Lens", self.add_context_selection)
         menu.addAction("Living Documents…", self.open_living)
         menu.addAction("Create next version…", lambda: self.open_living("version"))
         menu.addAction("Create next occurrence…", lambda: self.open_living("occurrence"))
         menu.exec(self.files.viewport().mapToGlobal(point))
+
+    def open_context(self):
+        from .context_ui import ContextCenter
+        ContextCenter(self,self.selected()).exec()
+        self.select_file()
+
+    def add_context_selection(self):
+        from .context import add
+        from .organizer import load_settings
+        for p in self.selected():
+            try:add(self.state["Context"],self.w["Id"],p,load_settings(self.path).get("protected",[]))
+            except Exception as exc:self.message(str(exc));continue
+        self.save()
+
+    def auto_snapshot(self,label):
+        from .context import snapshot
+        try:snapshot(self.state["Context"],self.w,label,automatic=True)
+        except Exception as exc:self.message(str(exc))
+
+    def capture_context(self):
+        from .context import snapshot
+        label=self.ask("Context Capture","Snapshot name","Work session")
+        if label:
+            self.add_context_selection()
+            try:snapshot(self.state["Context"],self.w,label);self.save();self.message("Context captured")
+            except Exception as exc:self.message(str(exc))
 
     def open_powershell(self, directory=None):
         from .shell import launch_powershell
@@ -763,12 +803,17 @@ class Window(QMainWindow):
         ps = self.selected()
         self.preview.clear()
         self.preview_title.setText("Select a file" if not ps else Path(ps[0]).name)
+        self.future_banner.hide()
         if len(ps) == 1 and not self.preview_panel.isHidden():
             p = Path(ps[0])
             from .organizer import protected_path, load_settings
             if protected_path(p, load_settings(self.path).get("protected", [])):
                 self.preview.setPlainText("Protected file — preview suppressed. Use your approved password manager for credentials.")
                 return
+            from .context import record_for
+            _,intent=record_for(self.state["Context"],p)
+            if intent and (intent["memo"] or intent["next"] or intent["due"]):
+                self.future_banner.setText("Future Me: "+intent["memo"]+"\nNext: "+intent["next"]+" · Review: "+intent["due"]);self.future_banner.show()
             if p.suffix.lower() in (".md", ".markdown", ".txt", ".log", ".json", ".py", ".yaml", ".yml", ".csv"):
                 self.preview_timer.start(100)
 
@@ -885,33 +930,41 @@ class Window(QMainWindow):
             self.run_job(lambda: send2trash(ps), "Moving to Recycle Bin…")
 
     def scope(self):
-        choices = ["all", "workspace", "groups", "bookmarks", "quick"]
-        value, ok = QInputDialog.getItem(self, "Folio JSON", "Scope", choices, 0, False)
-        return value if ok else None
+        from .backup import SCOPES
+        labels=list(SCOPES)
+        value, ok = QInputDialog.getItem(self, "Folio Import / Export", "Scope", labels, 0, False)
+        return SCOPES[value] if ok else None
 
     def do_export(self):
+        from .backup import bundle
         scope = self.scope()
         if scope:
-            path, _ = QFileDialog.getSaveFileName(self, "Export", f"folio-{scope}.json", "JSON (*.json)")
+            path, _ = QFileDialog.getSaveFileName(self, "Export metadata (contains local paths and notes)", f"folio-{scope}.json", "JSON (*.json)")
             if path:
                 try:
-                    atomic_write(path, export_scope(self.state, scope))
+                    atomic_write(path,bundle(self.state,self.path,scope))
                     self.message("Exported " + scope)
                 except Exception as exc:
-                    self.message(exc)
+                    self.message(str(exc))
 
     def do_import(self):
+        from .backup import import_backup
         scope = self.scope()
         if scope:
-            path, _ = QFileDialog.getOpenFileName(self, "Import", "", "JSON (*.json)")
+            path, _ = QFileDialog.getOpenFileName(self, "Import metadata", "", "JSON (*.json)")
             if path:
                 try:
-                    candidate = import_scope(self.state, scope, read(path))
-                    if scope == "all" and not self.confirm("Replace current workspace state with the import?"):
+                    data=read(path)
+                    if scope in ("all","session","context","living","organizer") and not self.confirm("Restore selected metadata scope? Existing settings in that scope may be replaced. No actual files are moved or deleted."):
                         return
-                    self.state = candidate
-                    self.filter_group = None
+                    candidate,recovery=import_backup(self.state,self.path,data,scope)
+                    self.state=candidate
+                    self.filter_group=None
+                    self._shown_path=None
                     self.changed()
+                    self.apply_theme()
+                    self.preview_panel.setVisible(not self.state.get("PreviewHidden",False))
+                    self.message("Imported "+scope+(f" · Recovery: {recovery.name}" if recovery else ""))
                 except Exception as exc:
                     self.message(f"Invalid import: {exc}")
 
@@ -925,6 +978,7 @@ class Window(QMainWindow):
             return
         self.preview_timer.stop()
         self.search_timer.stop()
+        self.auto_snapshot("Session closed")
         self.save()
         super().closeEvent(event)
 
