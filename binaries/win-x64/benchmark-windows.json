@@ -1,0 +1,26 @@
+{
+  "version": "0.6.1",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "python": "3.12.10",
+  "qt_platform": "offscreen",
+  "logical_cpus": 4,
+  "software_rendering_requested": true,
+  "packaged": true,
+  "fixture_entries": 5000,
+  "startup_to_window_ms": 162.69,
+  "startup_to_ready_ms": 685.84,
+  "fixture_setup_excluded_ms": 887.02,
+  "idle_after_listing": {
+    "working_set_mib": 74.65,
+    "peak_working_set_mib": 74.65,
+    "private_mib": 43.91
+  },
+  "after_30_tab_switches": {
+    "working_set_mib": 77.29,
+    "peak_working_set_mib": 77.32,
+    "private_mib": 44.28
+  },
+  "tab_switch_median_ms": 20.15,
+  "tab_switch_p95_ms": 23.93,
+  "notes": "Synthetic local directory. Window-shown timing begins at Python entrypoint, excludes fixture creation and does not include OS loader time. Tab switches include session persistence; no physical GPU claims."
+}
