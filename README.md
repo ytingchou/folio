@@ -2,11 +2,17 @@
 
 **Your files. Your focus.** A lightweight, Windows-first, local-first file manager built around workspaces.
 
-Folio 0.6 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
+Folio 0.6.1 builds on the migration of the desktop interface from C# / WPF to **Python 3.12 + PySide6 + Qt Widgets**. No Electron, Chromium, web server, or GPU is required. All implemented features are available without paywalls, sign-in or telemetry.
 
-**New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes).
+**New here?** Start with the [5-minute quick start](#quick-start--your-first-5-minutes), or ask [Folio Coach](#folio-coach--help-at-the-moment-you-need-it-061) what you want to do.
 
 ## Screenshots
+
+### Folio Coach — help when you get stuck
+
+![Folio Coach provides an inline suggestion after an invalid folder path](docs/screenshots/coach-contextual.webp)
+
+[Search by your goal](docs/screenshots/coach-search.webp) · [Traditional Chinese guidance](docs/screenshots/coach-chinese.webp).
 
 ### Context Center — Lens, File Intent and Focus
 
@@ -30,10 +36,11 @@ Additional actual screens: [Workspace Timeline](docs/screenshots/context-timelin
 
 ![Folio organizer displaying file categories, protected credentials and review-before-move controls](docs/screenshots/desktop-organizer.webp)
 
-*Actual Folio v0.4.0 / v0.5.0 / v0.6.0 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
+*Actual Folio v0.4.0 / v0.5.0 / v0.6.0 / v0.6.1 Qt Widgets screens captured with synthetic demo files on a Linux offscreen test environment. Windows file paths and platform icons may differ.*
 
 ## Features
 
+- Folio Coach: contextual help, bilingual goal-based search, and feature shortcuts without startup popups
 - Context Center: workspace lenses, intent and lifecycle, focus, timeline, radar, file families, relationships and Future Me
 - Unified metadata backup and restore for all modules
 - Open PowerShell in the active or selected folder (Windows)
@@ -55,7 +62,7 @@ Download the portable ZIP from [Releases](https://github.com/ytingchou/folio/rel
 For restricted corporate networks, every published version tag also contains the compiled app directory (not Git LFS):
 
 ```powershell
-git clone --branch v0.6.0 --depth 1 https://github.com/ytingchou/folio.git
+git clone --branch v0.6.1 --depth 1 https://github.com/ytingchou/folio.git
 cd folio\binaries\win-x64
 .\Folio.exe --software-rendering
 ```
@@ -114,6 +121,10 @@ No files move merely by scanning. Folio does not automatically delete temporary 
 
 Close and reopen Folio. Your workspaces, active tab, tab groups, bookmarks and Quick Locations are saved automatically. Use **Export** to save a JSON copy of your workspace configuration; **Import** can restore or merge the selected scope. Exported settings are not backups of the files themselves and can contain private paths.
 
+### 8. Discover advanced features when you need them
+
+Click **Coach** (or press `Ctrl+Shift+H`) and describe what you are trying to do in English or Traditional Chinese. Try “主管一直改簡報”, “每週例會”, “桌面太亂”, or “找回昨天的工作”. Open the relevant lesson for a practical walkthrough, then use its feature shortcut.
+
 ### Everyday cheat sheet
 
 | What you want to do | Action |
@@ -126,9 +137,26 @@ Close and reopen Folio. Your workspaces, active tab, tab groups, bookmarks and Q
 | Toggle preview | `Ctrl+P` |
 | Open PowerShell here | `Ctrl+Shift+P` |
 | Organize Desktop | `Ctrl+Shift+O` |
+| Ask Folio Coach | `Ctrl+Shift+H` |
 | See all shortcuts | `F1` |
 
 **Recommended first setup:** create three workspaces — Engineering, Personal and Research — then add Desktop, Documents and your library root to Quick Locations. Keep working files on Desktop and review older items in the Organizer once a week.
+
+## Folio Coach — help at the moment you need it (0.6.1)
+
+Folio does not show random tips on startup. Coach waits for a specific difficulty or a user request, shows a small inline suggestion, and offers a relevant step-by-step guide.
+
+| Situation | Coach suggests |
+|---|---|
+| Folder path does not exist or the filename filter finds nothing | Navigation and filter troubleshooting |
+| A Context Center action lacks a selection or a lens has no matching references | File intent, focus, lenses, or file families |
+| A recurring meeting has the wrong mode, or a revision plan/name is invalid | Living Documents version and recurrence workflow |
+| Organizer is missing a destination or checked rows | Review-before-move workflow |
+| Backup import fails or the shell cannot open | Restore or PowerShell troubleshooting |
+
+The Coach window also covers workspace recovery, capture, timeline, inbox radar, relationships, Future Me, and the other advanced features. Search by goal, switch between English and Traditional Chinese, and jump into the relevant feature. No need to read every lesson in order.
+
+Context tips can be dismissed for the current session, are rate-limited per event, and can be disabled in Coach settings. The search and triggers are deterministic, local rules and phrase matching, not a generative AI model. No external service, API key, telemetry, document reading, or query logging is required for Coach. Tips never automatically move, rename, or delete files. Coach covers known interaction difficulties; it does not infer arbitrary user intent, monitor other applications, or detect every possible error.
 
 ## Source development (Windows; Linux secondary)
 
@@ -178,6 +206,7 @@ The tag stores the app directory under `binaries/win-x64`; the separate Release 
 | Ctrl+Shift+C | Context Center |
 | Ctrl+Shift+S | Capture workspace and selected references |
 | Ctrl+Shift+D | Living Documents |
+| Ctrl+Shift+H | Folio Coach |
 | F1 | All shortcuts |
 
 ## Data and recovery

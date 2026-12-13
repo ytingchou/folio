@@ -51,10 +51,19 @@ class ContextCenter(QDialog):
         for w in window.state["Workspaces"]:self.workspaces.addItem(w["Name"],w["Id"])
         self.workspaces.setCurrentIndex(window.state["ActiveWorkspace"]);row.addWidget(self.workspaces,1)
         btn(row,"Add file-manager selection",self.add_initial);btn(row,"Add files…",self.add_files);btn(row,"Add folder…",self.add_folder);l.addLayout(row)
+        from .coach_ui import CoachBar
+        self.coach=CoachBar(window,self.open_guide,self);l.addWidget(self.coach)
         self.tabs=QTabWidget();l.addWidget(self.tabs,1)
         self.build_lens();self.build_timeline();self.build_radar();self.build_relations()
-        row=QHBoxLayout();row.addStretch();btn(row,"Close",self.reject);l.addLayout(row)
+        row=QHBoxLayout();row.addStretch();btn(row,"Coach / Guide",self.open_guide);btn(row,"Close",self.reject);l.addLayout(row)
         self.workspaces.currentIndexChanged.connect(self.refresh);self.refresh()
+
+    def open_guide(self,topic=None):
+        from .coach_ui import GuideDialog
+        topics=("lens","timeline","radar","relations")
+        d=GuideDialog(self,self.window,topic or topics[self.tabs.currentIndex()],{f"context:{i}" for i in range(4)})
+        d.exec()
+        if d.action:self.tabs.setCurrentIndex(int(d.action.split(":")[1]))
 
     @property
     def c(self):return self.window.state["Context"]
@@ -75,7 +84,7 @@ class ContextCenter(QDialog):
         self.save();self.refresh()
         if errors:self.warn("\n".join(errors[:5]))
     def add_initial(self):
-        if not self.initial:self.warn("Select a file or folder in the main file manager first.");return
+        if not self.initial:self.coach.show_event("no-context-selection");return
         self.add_paths(self.initial)
     def add_files(self):
         p,_=QFileDialog.getOpenFileNames(self,"Add files to context",self.window.t["Path"])
@@ -105,6 +114,8 @@ class ContextCenter(QDialog):
         self.lens.clear();self.intent.clear()
         focus=self.c["focus"].get(self.wid,[])
         lens=self.c["lenses"].get(self.wid,[])
+        if not lens:self.coach.show_event("empty-lens")
+        else:self.coach.clear("empty-lens")
         ids=focus or lens
         self.lens_summary.setText(f"{self.w['Name']} · {len(lens)} references · "+(f"FOCUS MODE ({len(focus)})" if focus else "All context files")+f" · {len(core.due_records(self.c))} due across contexts")
         filt=self.filter.currentText();q=self.query.text().casefold()
@@ -126,14 +137,16 @@ class ContextCenter(QDialog):
         else:self.intent.clear()
     def edit_intent(self):
         fid=self.first()
-        if not fid:return
+        if not fid:self.coach.show_event("intent-selection");return
+        self.coach.clear("intent-selection")
         d=IntentDialog(self,self.c["files"][fid])
         if d.exec()==QDialog.DialogCode.Accepted:
             try:core.update(self.c,fid,*d.values());self.save();self.refresh_lens()
             except Exception as e:self.warn(e)
     def focus(self):
         ids=self.selected()
-        if ids:core.set_focus(self.c,self.wid,ids);self.save();self.refresh_lens()
+        if not ids:self.coach.show_event("focus-selection");return
+        self.coach.clear("focus-selection");core.set_focus(self.c,self.wid,ids);self.save();self.refresh_lens()
     def end_focus(self):
         core.set_focus(self.c,self.wid,[]);self.save();self.refresh_lens()
     def open_selected(self):
@@ -271,7 +284,8 @@ class ContextCenter(QDialog):
     def radar_add(self):self.add_paths(self.radar_paths())
     def compare_hash(self):
         paths=self.radar_paths()
-        if len(paths)<2:self.warn("Select two or more regular file rows.");return
+        if len(paths)<2:self.coach.show_event("family-selection");return
+        self.coach.clear("family-selection")
         if QMessageBox.question(self,"Exact comparison","Read only the selected file bytes to calculate local SHA-256 hashes? No files are deleted.")!=QMessageBox.StandardButton.Yes:return
         protected=self.protect()
         def calculate():
@@ -303,6 +317,8 @@ class ContextCenter(QDialog):
             if r["a"] not in safe or r["b"] not in safe:continue
             x=QTreeWidgetItem([Path(safe[r["a"]]["path"]).name,r["label"],Path(safe[r["b"]]["path"]).name]);x.setData(0,Qt.ItemDataRole.UserRole,i);self.relations.addTopLevelItem(x)
     def link(self):
+        if not self.ra.currentData() or not self.rb.currentData() or self.ra.currentData()==self.rb.currentData() or not self.relation_label.text().strip():self.coach.show_event("relation-selection");return
+        self.coach.clear("relation-selection")
         try:core.relation(self.c,self.ra.currentData(),self.rb.currentData(),self.relation_label.text());self.save();self.refresh_relations()
         except Exception as e:self.warn(e)
     def unlink(self):

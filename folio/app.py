@@ -80,6 +80,8 @@ class Window(QMainWindow):
         self._saved_state = None
         self._preview_generation = 0
         self._memo_shown = set()
+        from .coach import CoachPolicy
+        self.coach_policy=CoachPolicy()
         self.preview_pool = QThreadPool(self)
         self.preview_pool.setMaxThreadCount(1)
         self.preview_timer = QTimer(self)
@@ -87,7 +89,9 @@ class Window(QMainWindow):
         self.preview_timer.timeout.connect(self.start_preview)
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
-        self.search_timer.timeout.connect(lambda: self.model.setNameFilters(["*" + self.search.text() + "*"] if self.search.text() else []))
+        self.search_timer.timeout.connect(self.apply_search)
+        self.coach_search_timer=QTimer(self);self.coach_search_timer.setSingleShot(True)
+        self.coach_search_timer.timeout.connect(self.check_search_results)
         self.setWindowTitle(f"Folio · {__version__}")
         self.resize(1330, 800)
         self.setMinimumSize(880, 520)
@@ -143,8 +147,11 @@ class Window(QMainWindow):
         self.button("Export", self.do_export, tl)
         self.button("Preview", self.toggle_preview, tl, "Toggle preview · Ctrl+P")
         self.button("Theme", self.toggle_theme, tl)
-        self.button("Shortcuts  ?", self.help, tl)
+        self.button("Coach", self.open_guide, tl, "Find a goal or get contextual help · Ctrl+Shift+H")
         root.addWidget(top)
+        from .coach_ui import CoachBar
+        self.coach_bar=CoachBar(self,self.open_guide)
+        root.addWidget(self.coach_bar)
         split = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(split, 1)
         side = QWidget(objectName="sidebar")
@@ -282,7 +289,7 @@ class Window(QMainWindow):
             ("Alt+Up", "Parent", self.up), ("F5", "Refresh", self.refresh), ("F2", "Rename", self.rename_file),
             ("Ctrl+C", "Copy", self.copy), ("Ctrl+X", "Cut", self.cut), ("Ctrl+V", "Paste", self.paste),
             ("Ctrl+Shift+N", "New folder", self.new_folder), ("Delete", "Recycle", self.recycle), ("Return", "Open", self.open_selected),
-            ("Ctrl+Shift+C", "Context Center", self.open_context), ("Ctrl+Shift+S", "Capture workspace", self.capture_context), ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
+            ("Ctrl+Shift+H", "Folio Coach", self.open_guide), ("Ctrl+Shift+C", "Context Center", self.open_context), ("Ctrl+Shift+S", "Capture workspace", self.capture_context), ("Ctrl+Shift+P", "Open PowerShell here", self.open_powershell), ("Ctrl+Shift+D", "Living Documents", self.open_living), ("Ctrl+Shift+O", "Desktop organizer", self.open_organizer), ("Ctrl+P", "Toggle preview", self.toggle_preview), ("Ctrl+Shift+W", "New workspace", self.new_workspace), ("Ctrl+Shift+G", "New group", self.new_group), ("F1", "Shortcuts", self.help)):
             sc = QShortcut(QKeySequence(shortcut), self.files if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return") else self)
             if shortcut in ("Ctrl+C", "Ctrl+X", "Ctrl+V", "Delete", "Return"):
                 sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -443,13 +450,27 @@ class Window(QMainWindow):
 
     def search_changed(self, value):
         if not self.updating:
+            self.coach_search_timer.stop()
+            self.coach_bar.clear("no-results")
             self.search_timer.start(150)
+
+    def apply_search(self):
+        self.model.setNameFilters(["*" + self.search.text() + "*"] if self.search.text() else [])
+        if self.search.text().strip():self.coach_search_timer.start(1000)
+
+    def check_search_results(self):
+        if self.search.text().strip() and self.files.rootIndex().isValid() and self.model.rowCount(self.files.rootIndex())==0:
+            self.coach_bar.show_event("no-results")
 
     def navigate(self, path):
         p = os.path.abspath(os.path.expanduser(os.path.expandvars(path.strip().strip('"'))))
         if not os.path.isdir(p):
             self.message("Folder unavailable: " + p)
+            self.coach_bar.show_event("invalid-path")
             return
+        self.coach_bar.clear("invalid-path")
+        self.coach_bar.clear("no-results")
+        self.coach_search_timer.stop()
         t = self.t
         if p == t["Path"]:
             return
@@ -738,15 +759,19 @@ class Window(QMainWindow):
         menu.addAction("Create next occurrence…", lambda: self.open_living("occurrence"))
         menu.exec(self.files.viewport().mapToGlobal(point))
 
-    def open_context(self):
+    def open_context(self,page=None):
         from .context_ui import ContextCenter
-        ContextCenter(self,self.selected()).exec()
+        dialog=ContextCenter(self,self.selected())
+        if isinstance(page,int) and not isinstance(page,bool):dialog.tabs.setCurrentIndex(page)
+        dialog.exec()
         self.select_file()
 
     def add_context_selection(self):
         from .context import add
         from .organizer import load_settings
-        for p in self.selected():
+        paths=self.selected()
+        if not paths:self.coach_bar.show_event("no-context-selection");return
+        for p in paths:
             try:add(self.state["Context"],self.w["Id"],p,load_settings(self.path).get("protected",[]))
             except Exception as exc:self.message(str(exc));continue
         self.save()
@@ -772,6 +797,7 @@ class Window(QMainWindow):
             self.message(f"Started {executable} in {target}")
         except (OSError, ValueError) as exc:
             self.message(f"PowerShell: {exc}")
+            self.coach_bar.show_event("shell-error")
             QMessageBox.warning(self, "PowerShell", str(exc))
 
     def open_living(self, action=None):
@@ -964,9 +990,25 @@ class Window(QMainWindow):
                     self.changed()
                     self.apply_theme()
                     self.preview_panel.setVisible(not self.state.get("PreviewHidden",False))
+                    self.coach_bar.clear("import-error")
                     self.message("Imported "+scope+(f" · Recovery: {recovery.name}" if recovery else ""))
                 except Exception as exc:
                     self.message(f"Invalid import: {exc}")
+                    self.coach_bar.show_event("import-error")
+
+    def open_guide(self,topic=None):
+        from .coach_ui import GuideDialog
+        dialog=GuideDialog(self,self,topic)
+        dialog.exec()
+        target=dialog.action
+        if target and target.startswith("context:"):self.open_context(int(target.split(":")[1]))
+        elif target=="living":self.open_living()
+        elif target=="organizer":self.open_organizer()
+        elif target=="backup":
+            choice,ok=QInputDialog.getItem(self,"Backup","What would you like to do?",["Export metadata","Import metadata"],0,False)
+            if ok:(self.do_export if choice=="Export metadata" else self.do_import)()
+        elif target=="shell":self.open_powershell()
+        elif target=="main":self.address.setFocus()
 
     def help(self):
         QMessageBox.information(self, "Keyboard shortcuts", "\n".join(f"{key:22} {name}" for key,name,_ in self.shortcuts))
@@ -978,6 +1020,7 @@ class Window(QMainWindow):
             return
         self.preview_timer.stop()
         self.search_timer.stop()
+        self.coach_search_timer.stop()
         self.auto_snapshot("Session closed")
         self.save()
         super().closeEvent(event)

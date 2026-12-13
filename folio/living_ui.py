@@ -89,18 +89,26 @@ class CopyDialog(QDialog):
         self.notes=QTextEdit();self.notes.setPlaceholderText("What changes in this version? (Optional; do not store passwords.)");self.notes.setMaximumHeight(85);form.addRow("Notes",self.notes)
         self.preview=QLabel();self.preview.setWordWrap(True);form.addRow("New filename",self.preview)
         self.open_after=QCheckBox("Open the new document in its default application");self.open_after.setChecked(True);root.addWidget(self.open_after)
+        from .coach_ui import CoachBar
+        self.coach=CoachBar(parent.window,self.show_guide,self);root.addWidget(self.coach)
+        help_row=QHBoxLayout();help_row.addStretch();add_button(help_row,"Coach: how to create a copy",self.show_guide);root.addLayout(help_row)
         self.buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Create copy")
         self.buttons.accepted.connect(self.accept);self.buttons.rejected.connect(self.reject);root.addWidget(self.buttons)
         self.kind.currentTextChanged.connect(self.update_plan);self.stamp.dateChanged.connect(self.update_plan);self.update_plan()
 
+    def show_guide(self,topic=None):
+        from .coach_ui import GuideDialog
+        GuideDialog(self,self.parent().window,topic or ("versions" if self.mode=="version" else "recurring"),set()).exec()
+
     def update_plan(self,*_):
         try:
             stamp=self.stamp.date().toString("yyyy-MM-dd")
             self.plan=self.store.plan_version(self.document["id"],self.kind.currentText(),stamp) if self.mode=="version" else self.store.plan_occurrence(self.document["family_id"],stamp)
-            self.preview.setText(self.plan["destination"]);self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
+            self.preview.setText(self.plan["destination"]);self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True);self.coach.clear()
         except Exception as e:
             self.plan=None;self.preview.setText(str(e));self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+            self.coach.show_event("copy-collision" if isinstance(e,FileExistsError) else ("version-plan" if self.mode=="version" else "recurrence-plan"))
 
 
 class LivingDocuments(QDialog):
@@ -112,6 +120,8 @@ class LivingDocuments(QDialog):
         title=QLabel("Living Documents");title.setStyleSheet("font-size:23px;font-weight:700");layout.addWidget(title)
         hint=QLabel("One family, many versions and meeting occurrences. Files stay where they are; create verified copies without overwriting originals.")
         hint.setWordWrap(True);layout.addWidget(hint)
+        from .coach_ui import CoachBar
+        self.coach=CoachBar(window,self.open_guide,self);layout.addWidget(self.coach)
         split=QSplitter(Qt.Orientation.Horizontal);layout.addWidget(split,1)
         left=QWidget();ll=QVBoxLayout(left);ll.addWidget(QLabel("DOCUMENT FAMILIES"))
         self.families=QListWidget();ll.addWidget(self.families,1);add_button(ll,"+ New family",self.new_family)
@@ -127,10 +137,14 @@ class LivingDocuments(QDialog):
         row=QHBoxLayout();add_button(row,"Relink moved file",self.relink);add_button(row,"Forget incomplete record",self.forget);rl.addLayout(row)
         self.detail=QTextEdit();self.detail.setReadOnly(True);self.detail.setMaximumHeight(130);rl.addWidget(self.detail)
         split.addWidget(right);split.setSizes([230,850])
-        close=QHBoxLayout();close.addStretch();add_button(close,"Close",self.reject);layout.addLayout(close)
+        close=QHBoxLayout();close.addStretch();add_button(close,"Coach / Guide",self.open_guide);add_button(close,"Close",self.reject);layout.addLayout(close)
         self.families.currentRowChanged.connect(self.refresh_tree);self.tree.currentItemChanged.connect(self.update_detail);self.tree.itemDoubleClicked.connect(lambda *_:self.open_file())
         record=self.store.for_path(source) if source else None
         self.reload(record["family_id"] if record else None,record["id"] if record else None)
+
+    def open_guide(self,topic=None):
+        from .coach_ui import GuideDialog
+        GuideDialog(self,self.window,topic or "versions",set()).exec()
 
     def family_id(self):
         item=self.families.currentItem()
@@ -158,7 +172,8 @@ class LivingDocuments(QDialog):
     def refresh_tree(self,*_,did=None):
         self.tree.clear();self.detail.clear();fid=self.family_id()
         if not fid:
-            self.summary.setText("Start by registering a presentation, report, or other existing document.");self.occ_btn.setEnabled(False);return
+            self.summary.setText("Start by registering a presentation, report, or other existing document.");self.occ_btn.setEnabled(False);self.coach.show_event("empty-family");return
+        self.coach.clear("empty-family")
         f=self.store.family(fid);docs=self.store.documents(fid)
         is_rec=f["cadence"]!="Version only";self.occ_btn.setEnabled(is_rec)
         summary=f"{f['name']}  ·  {f['cadence']}  ·  {len(docs)} record(s)  ·  {f['template']}"
@@ -234,7 +249,9 @@ class LivingDocuments(QDialog):
             if not self.new_family():return
             d=self.selected_doc()
         try:dialog=CopyDialog(self,self.store,d,mode)
-        except Exception as e:self.warn(e);return
+        except Exception as e:
+            if mode=="occurrence":self.coach.show_event("recurring-mode")
+            self.warn(e);return
         if dialog.exec()!=QDialog.DialogCode.Accepted or not dialog.plan:return
         plan=dialog.plan;notes=dialog.notes.toPlainText();open_after=dialog.open_after.isChecked()
         self.waiting=True;self.setEnabled(False);self.summary.setText("Creating and verifying copy…")

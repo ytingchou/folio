@@ -143,12 +143,18 @@ class Organizer(QDialog):
         warning=QLabel("Privacy: organizer never reads file contents for classification. Password/credential-like names and manually protected paths are excluded; unknown text files may still contain passwords. Review each file, and use an approved password manager instead of plaintext.")
         warning.setWordWrap(True);warning.setStyleSheet("color:#ad6a10;font-size:11px;")
         l.addWidget(warning)
+        from .coach_ui import CoachBar
+        self.coach=CoachBar(window,self.open_guide,self);l.addWidget(self.coach)
         row=QHBoxLayout();self.btn(row,"History / undo…",self.history);row.addStretch()
         self.btn(row,"Review & move checked files",self.move_checked)
-        self.btn(row,"Close",self.reject);l.addLayout(row)
+        self.btn(row,"Coach / Guide",self.open_guide);self.btn(row,"Close",self.reject);l.addLayout(row)
         self.summary()
         if Path(self.desktop).is_dir():
             self.do_scan()
+
+    def open_guide(self,topic=None):
+        from .coach_ui import GuideDialog
+        GuideDialog(self,self.window,topic or "organize",set()).exec()
 
     def btn(self,row,text,fn):
         b=QPushButton(text);b.clicked.connect(lambda checked=False:fn());row.addWidget(b)
@@ -299,7 +305,7 @@ class Organizer(QDialog):
         if self.waiting:return
         selected=[i for i in self.rows if i.checked]
         if not selected or not self.root.text().strip():
-            QMessageBox.information(self,"Review","Choose a destination and check files individually.");return
+            self.detail.setText("Choose a destination and check files individually.");self.coach.show_event("organizer-selection");return
         if Path(self.source.text()).expanduser().absolute()!=self.scanned_source:
             QMessageBox.warning(self,"Review","Source changed; scan again.");return
         root=Path(self.root.text()).expanduser().absolute()
@@ -307,6 +313,7 @@ class Organizer(QDialog):
             previews=[str(i.path.name)+" → "+str(destination(root,i)) for i in selected]
         except Exception as exc:
             QMessageBox.warning(self,"Review",str(exc));return
+        self.coach.clear("organizer-selection")
         # Full preview in scrollable message details, checked files only.
         m=QMessageBox(self)
         m.setWindowTitle("Confirm move")

@@ -15,6 +15,31 @@ class GuiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_contextual_coach(self):
+        from folio.coach_ui import GuideDialog
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);w=Window(p/"session.json");w.show();self.app.processEvents()
+            self.assertTrue(w.coach_bar.isHidden())
+            w.navigate(str(p/"missing"))
+            self.assertFalse(w.coach_bar.isHidden())
+            self.assertIn("invalid-path",w.coach_policy.last)
+            w.coach_bar.dismiss()
+            self.assertTrue(w.coach_bar.isHidden())
+            w.navigate(str(p/"missing"))
+            self.assertTrue(w.coach_bar.isHidden())
+            guide=GuideDialog(w,w,"recurring");guide.show()
+            guide.query.setText("主管review後要複製新版本")
+            self.assertEqual(guide.items[0].id,"versions")
+            guide.language.setCurrentIndex(guide.language.findData("zh"))
+            self.assertIn("主管",guide.content.toPlainText())
+            guide.enabled.setChecked(False)
+            self.assertFalse(w.state["CoachEnabled"])
+            guide.query.setText("下週會議")
+            self.assertEqual(guide.items[0].id,"recurring")
+            guide.launch.click()
+            self.assertEqual(guide.action,"living")
+            w.close()
+
     def test_context_center(self):
         from folio.context_ui import ContextCenter
         from folio import context
