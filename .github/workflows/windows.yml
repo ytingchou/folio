@@ -49,7 +49,7 @@ jobs:
           path: dist/Folio/
   release:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.4.0')
+      (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: '))
     needs: build
     runs-on: windows-latest
     permissions:
@@ -64,15 +64,35 @@ jobs:
         with:
           name: Folio-benchmark-windows
           path: benchmark
+      - name: Resolve and validate release version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $version = $env:REQUESTED_VERSION
+          if (-not $version) {
+            $firstLine = ($env:HEAD_MESSAGE -split '\r?\n')[0]
+            if ($firstLine -notmatch '^release: (v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?)$') { throw 'Expected commit title: release: vX.Y.Z' }
+            $version = $Matches[1]
+          }
+          if ($version -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid release tag' }
+          $builtVersion = (Get-Content benchmark/benchmark-windows.json -Raw | ConvertFrom-Json).version
+          if ($version -cne "v$builtVersion") { throw "Requested tag $version does not match packaged version v$builtVersion" }
+          "tag=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - name: Commit portable application to release tag
         shell: pwsh
         env:
-          VERSION: ${{ inputs.version || 'v0.4.0' }}
+          VERSION: ${{ steps.version.outputs.tag }}
         run: |
           if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') { throw 'Invalid tag' }
           git fetch --tags
           git show-ref --verify --quiet "refs/tags/$env:VERSION"
           if ($LASTEXITCODE -eq 0) { throw 'Tag already exists' }
+          foreach ($required in @('Folio.exe','_internal/python312.dll','_internal/PySide6/Qt6Core.dll','_internal/PySide6/Qt6Widgets.dll','_internal/PySide6/plugins/platforms/qwindows.dll')) {
+            if (-not (Test-Path (Join-Path 'binaries/win-x64' $required) -PathType Leaf)) { throw "Missing portable component: $required" }
+          }
           $oversize = Get-ChildItem binaries/win-x64 -File -Recurse | Where-Object { $_.Length -gt 99MB }
           if ($oversize) { throw "Oversized Git files: $oversize" }
           Get-FileHash binaries/win-x64/Folio.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Folio.exe" } | Set-Content binaries/win-x64/SHA256SUMS.txt
@@ -89,5 +109,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.4.0' }}
+          VERSION: ${{ steps.version.outputs.tag }}
         run: gh release create "$env:VERSION" Folio-win-x64.zip SHA256SUMS.txt benchmark/benchmark-windows.json --title "Folio $env:VERSION" --generate-notes --verify-tag

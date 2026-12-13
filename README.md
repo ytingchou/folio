@@ -52,7 +52,13 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name Folio run_f
 .\dist\Folio\Folio.exe
 ```
 
-The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and can publish a new tag via manual dispatch with a version such as `v0.4.0`. The tag stores the app directory under `binaries/win-x64`; the release asset is a ZIP. An existing version tag is never overwritten.
+The Windows workflow runs state and offscreen UI tests, packages and smoke-tests the executable, and records a benchmark. To release a new version:
+
+1. Update `folio/__init__.py` to the intended version (e.g. `0.4.1`).
+2. Either push a commit to `main` with the exact title `release: v0.4.1`, or use **Actions → Windows build → Run workflow** and enter `v0.4.1`. An empty input runs build/tests without releasing.
+3. The workflow validates that the requested tag matches the packaged benchmark version, checks the EXE and required Python/Qt runtime files, commits the complete portable directory to a release-only commit, and pushes the new tag.
+
+The tag stores the app directory under `binaries/win-x64`; the separate Release asset is a ZIP. The binary commit is not pushed to `main`, no Git LFS or Release download is needed to clone the tag, and an existing version tag is never overwritten.
 
 ## Shortcuts
 
